@@ -28,6 +28,19 @@ test('connects to existing daemon and never launches an isolated SDK engine', as
   ]);
 });
 
+test('reconnects after a cached bridge client closes unexpectedly', async () => {
+  let connections = 0;
+  const broken = {
+    listSessions: async () => { throw new Error('socket closed'); },
+    close: async () => {}
+  };
+  const healthy = { listSessions: async () => [{ session_id: 'reconnected' }] };
+  const adapter = new JcodeAdapter({ connect: async () => { connections++; return connections === 1 ? broken : healthy; } });
+  await assert.rejects(adapter.list(), /socket closed/);
+  assert.deepEqual(await adapter.list(), [{ session_id: 'reconnected' }]);
+  assert.equal(connections, 2);
+});
+
 test('reports runtime model metadata and counts observed token usage once', async () => {
   const calls = [];
   const client = {

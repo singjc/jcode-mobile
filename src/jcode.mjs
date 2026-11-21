@@ -28,13 +28,16 @@ export class JcodeAdapter {
     return this.connecting;
   }
   async call(method, ...args) {
+    let client;
     try {
-      const client = await this.getClient();
+      client = await this.getClient();
       return await client[method](...args);
     } catch (error) {
-      // A fresh call after a socket disconnect can establish a new bridge connection.
-      if (['disconnected', 'connect_failed', 'timeout'].includes(error?.code)) {
+      // The SDK can surface a closed socket as a generic error. Drop the
+      // cached client for every failed request so the next call reconnects.
+      if (this.client === client) {
         this.client = null;
+        await client?.close?.().catch(() => {});
       }
       throw error;
     }
