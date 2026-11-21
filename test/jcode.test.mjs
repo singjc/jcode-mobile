@@ -28,6 +28,24 @@ test('connects to existing daemon and never launches an isolated SDK engine', as
   ]);
 });
 
+test('sends image attachments and retrieves rendered history images', async () => {
+  const calls = [];
+  const client = {
+    attachSession: async (id) => calls.push(['attachSession', id]),
+    getHistoryWithImages: async (id) => ({ messages: [{ role: 'user', content: 'look' }], images: [{ media_type: 'image/png', data: 'aGk=', history_message_index: 0 }] }),
+    sendMessage: async (id, content, images) => calls.push(['sendMessage', id, content, images]),
+    detachSession: async (id) => calls.push(['detachSession', id]),
+    close: async () => calls.push(['close'])
+  };
+  const adapter = new JcodeAdapter({ connect: async () => client });
+  assert.deepEqual(await adapter.historyWithImages('img-1'), { messages: [{ role: 'user', content: 'look' }], images: [{ media_type: 'image/png', data: 'aGk=', history_message_index: 0 }] });
+  await adapter.send('img-1', 'inspect', [['image/png', 'aGk=']]);
+  assert.deepEqual(calls, [
+    ['attachSession', 'img-1'], ['detachSession', 'img-1'], ['close'],
+    ['attachSession', 'img-1'], ['sendMessage', 'img-1', 'inspect', [['image/png', 'aGk=']]], ['detachSession', 'img-1'], ['close']
+  ]);
+});
+
 test('reconnects after a cached bridge client closes unexpectedly', async () => {
   let connections = 0;
   const broken = {

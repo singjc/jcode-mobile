@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
-const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done' };
+const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done' };
 let toastTimer;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 async function request(route, options = {}) {
@@ -250,6 +250,26 @@ function setBubbleContent(body, role, content) {
   if (role === 'assistant') renderMarkdown(body, content);
   else body.textContent = content;
 }
+const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+function imageFigure(image) {
+  const type = String(image?.media_type || '').toLowerCase();
+  if (!imageTypes.has(type) || typeof image.data !== 'string' || !image.data) return null;
+  const figure = el('figure', 'chat-figure');
+  const imageElement = document.createElement('img');
+  imageElement.src = `data:${type};base64,${image.data}`;
+  imageElement.alt = image.label || 'Attached figure';
+  imageElement.loading = 'lazy';
+  imageElement.decoding = 'async';
+  figure.append(imageElement);
+  if (image.label) figure.append(el('figcaption', '', image.label));
+  return figure;
+}
+function appendFigures(target, images) {
+  for (const image of images || []) {
+    const figure = imageFigure(image);
+    if (figure) target.append(figure);
+  }
+}
 function bubble(role, content, live = false, scrollMode = 'near') {
   content = String(content ?? '');
   const shouldScroll = scrollMode === 'force' || (scrollMode === 'near' && transcriptNearBottom());
@@ -283,7 +303,7 @@ async function loadHistory() {
   const previousTop = $('transcript').scrollTop;
   const shouldScroll = transcriptNearBottom();
   try {
-    const { messages } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
+    const { messages, images = [] } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
     if (state.active !== id) return;
     const transcript = $('transcript'); transcript.replaceChildren(); state.live = null; state.liveText = ''; state.toolCards.clear();
     if (!messages.length) {
@@ -291,7 +311,18 @@ async function loadHistory() {
       empty.append(el('div', 'empty-icon', '✦'), el('h2', '', 'Start a new conversation'), el('p', '', 'Ask JCode to inspect, explain, or change something in this project.'), el('span', 'empty-tip', 'Enter to send · Shift+Enter for a new line'));
       transcript.append(empty);
     }
-    for (const m of messages) bubble(m.role, m.content || '', false, 'none');
+    const anchored = new Map();
+    for (const image of images) {
+      if (Number.isInteger(image.history_message_index)) {
+        const list = anchored.get(image.history_message_index) || [];
+        list.push(image); anchored.set(image.history_message_index, list);
+      }
+    }
+    messages.forEach((m, index) => {
+      const item = bubble(m.role, m.content || '', false, 'none');
+      appendFigures(item, anchored.get(index));
+    });
+    appendFigures(transcript, images.filter((image) => !Number.isInteger(image.history_message_index)));
     if (shouldScroll) scrollTranscript();
     else $('transcript').scrollTop = Math.min(previousTop, Math.max(0, $('transcript').scrollHeight - $('transcript').clientHeight));
     if (state.activity === 'thinking') setActivity('done');
@@ -387,10 +418,11 @@ async function openSession(id, { updateHistory = true } = {}) {
   state.live = null;
   state.toolCards.clear();
   clearApprovals();
+  clearAttachments();
   clearUsage();
   app.classList.add('in-chat');
   $('composer').classList.remove('disabled-composer');
-  for (const name of ['prompt','send','stop','rename']) $(name).disabled = false;
+  for (const name of ['prompt','send','stop','rename','file-upload']) $(name).disabled = false;
   const loading = el('div', 'empty-state loading-state'); loading.append(el('div', 'loading-orb'), el('h2', '', 'Loading conversation…'), el('p', '', 'Reconnecting to this session')); $('transcript').replaceChildren(loading);
   renderTitle(); renderSessions(); connectStream(id); await Promise.all([loadHistory(), loadUsage(id)]);
   sessionStorage.setItem('jcode-mobile-session', id);
@@ -400,6 +432,8 @@ function showSessionList() {
   if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
   state.streamGeneration++;
   state.active = null;
+  clearAttachments();
+  $('file-upload').disabled = true;
   clearUsage();
   renderSessions();
 }
@@ -412,16 +446,66 @@ function back() {
 }
 async function submit() {
   if (!state.active) return;
-  const message = $('prompt').value.trim(); if (!message) return;
+  const message = $('prompt').value.trim();
+  if (!message && !state.attachments.length) return;
   const id = state.active;
+  let attachments;
+  try { attachments = await Promise.all(state.attachments.map(readAttachment)); }
+  catch (error) { toast(error.message); return; }
+  const imageAttachments = attachments.filter((attachment) => imageTypes.has(attachment.type));
+  const display = [message, ...attachments.map((attachment) => `Attached: ${attachment.name}`)].filter(Boolean).join('\n');
   $('prompt').value = ''; resizePrompt();
-  bubble('user', message, false, 'force'); setActivity('thinking'); $('send').disabled = true;
-  try { await post(`/api/sessions/${encodeURIComponent(id)}/send`, { prompt: message }); }
+  const item = bubble('user', display, false, 'force');
+  appendFigures(item, imageAttachments.map((attachment) => ({ media_type: attachment.type, data: attachment.data, label: attachment.name })));
+  setActivity('thinking'); $('send').disabled = true;
+  try {
+    await post(`/api/sessions/${encodeURIComponent(id)}/send`, { prompt: message, attachments });
+    state.attachments = [];
+    renderAttachments();
+  }
   catch (error) {
     toast(error.status >= 500 ? 'Send result unknown. Check the session before trying again.' : error.message);
     if (state.active === id) $('prompt').value = message;
   }
   finally { $('send').disabled = false; }
+}
+function clearAttachments() { state.attachments = []; renderAttachments(); }
+function renderAttachments() {
+  const list = $('attachment-list');
+  list.replaceChildren();
+  state.attachments.forEach((file, index) => {
+    const chip = el('div', 'attachment-chip');
+    chip.append(el('span', '', file.name));
+    const remove = el('button', '', '×');
+    remove.type = 'button'; remove.title = `Remove ${file.name}`; remove.setAttribute('aria-label', `Remove ${file.name}`);
+    remove.addEventListener('click', () => { state.attachments.splice(index, 1); renderAttachments(); });
+    chip.append(remove); list.append(chip);
+  });
+}
+function readAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result || '');
+      const comma = value.indexOf(',');
+      if (comma < 0) reject(new Error(`Could not read ${file.name}`));
+      else resolve({ name: file.name, type: file.type || 'application/octet-stream', data: value.slice(comma + 1) });
+    };
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+function selectAttachments(event) {
+  const files = [...event.target.files];
+  const next = [...state.attachments];
+  for (const file of files) {
+    if (file.size > 8 * 1024 * 1024) { toast(`${file.name} is larger than 8 MiB`); continue; }
+    if (next.length >= 5) { toast('Attach up to 5 files at a time'); break; }
+    if (next.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) continue;
+    if (next.reduce((total, existing) => total + existing.size, 0) + file.size > 16 * 1024 * 1024) { toast('Attachments are limited to 16 MiB per message'); break; }
+    next.push(file);
+  }
+  state.attachments = next; event.target.value = ''; renderAttachments();
 }
 function resizePrompt() { const textarea = $('prompt'); textarea.style.height = 'auto'; textarea.style.height = Math.min(textarea.scrollHeight, 180) + 'px'; }
 $('login-form').addEventListener('submit', async (event) => {
@@ -437,6 +521,7 @@ $('toggle-password').addEventListener('click', () => {
   $('toggle-password').setAttribute('aria-pressed', String(!visible));
 });
 $('composer').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
+$('file-upload').addEventListener('change', selectAttachments);
 $('prompt').addEventListener('input', resizePrompt);
 $('prompt').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } });
 $('back').addEventListener('click', back);

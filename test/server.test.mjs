@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/server.mjs';
@@ -11,13 +11,14 @@ async function fixture() {
   const adapter = {
     list: async () => [{ session_id: 's-1', title: 'OpenMS', status: 'idle', working_dir: '/tmp' }],
     history: async (id) => [{ role: 'user', content: '<script>safe text</script>' }],
+    historyWithImages: async (id) => ({ messages: [{ role: 'user', content: '<script>safe text</script>' }], images: [] }),
     runtime: async (id) => ({ available: true, provider: 'demo', model: `model-${id}`, available_routes: 2, route_count: 3, tracked_turns: 4, selected_turns: 5, token_usage: { input: 120, output: 45, turns: 1 }, limits: null, limits_note: 'Not reported by fixture bridge' }),
     listen: async (_id, emit) => {
       emit({ ev: 'text_delta', text: 'Hello' });
       emit({ ev: 'tool_exec', call_id: 'call-1', output: 'tool output', secret: 'must not pass' });
       return () => called.push(['unlisten']);
     },
-    send: async (id, prompt) => called.push(['send', id, prompt]),
+    send: async (id, prompt, images = []) => called.push(images.length ? ['send', id, prompt, images] : ['send', id, prompt]),
     cancel: async (id) => called.push(['cancel', id]),
     decision: async (id, rid, val) => called.push(['decision', id, rid, val]),
     rename: async (id, title) => called.push(['rename', id, title]),
@@ -73,6 +74,46 @@ test('authenticated workflow: list, history, send, permission, stop, rename, new
     assert.equal((await app.post('/api/sessions/s-1/cancel', {}, cookie, 'https://evil.example')).status, 403);
     const logout = await app.post('/api/logout', {}, cookie); assert.equal(logout.status, 200);
   } finally { await app.close(); }
+});
+
+test('accepts image attachments and stages other files inside the session workspace', async () => {
+  const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-upload-test-'));
+  const workdir = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-upload-work-'));
+  const calls = [];
+  const adapter = {
+    list: async () => [{ session_id: 'upload-1', title: 'Uploads', status: 'idle', working_dir: workdir }],
+    historyWithImages: async () => ({ messages: [{ role: 'user', content: 'old figure' }], images: [{ media_type: 'image/png', data: 'aGk=', label: 'old.png', history_message_index: 0 }] }),
+    send: async (id, prompt, images) => calls.push({ id, prompt, images })
+  };
+  const app = await createApp({ adapter, configHome, port: 0 });
+  const base = `http://127.0.0.1:${app.address.port}`;
+  try {
+    const password = (await readFile(app.passFile, 'utf8')).trim();
+    const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ password }) });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const history = await fetch(base + '/api/sessions/upload-1/history', { headers: { Cookie: cookie } });
+    assert.deepEqual((await history.json()).images, [{ media_type: 'image/png', data: 'aGk=', label: 'old.png', history_message_index: 0 }]);
+    const image = Buffer.from('hi').toString('base64');
+    const file = Buffer.from('name,value\nexample,1\n').toString('base64');
+    const send = await fetch(base + '/api/sessions/upload-1/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, Cookie: cookie },
+      body: JSON.stringify({ prompt: 'Inspect these', attachments: [
+        { name: 'figure.png', type: 'image/png', data: image },
+        { name: '../table.csv', type: 'text/csv', data: file }
+      ] })
+    });
+    assert.equal(send.status, 200);
+    assert.deepEqual(calls[0].images, [['image/png', image]]);
+    assert.match(calls[0].prompt, /Inspect these/);
+    assert.match(calls[0].prompt, /Attached file "table.csv" is available at \.jcode-mobile-uploads\//);
+    const stored = await readdir(path.join(workdir, '.jcode-mobile-uploads'));
+    assert.equal(stored.length, 1);
+    assert.deepEqual(await readFile(path.join(workdir, '.jcode-mobile-uploads', stored[0]), 'utf8'), 'name,value\nexample,1\n');
+  } finally {
+    await app.close();
+    await rm(configHome, { recursive: true, force: true });
+    await rm(workdir, { recursive: true, force: true });
+  }
 });
 
 test('stream provides server-sent events and no authentication bypass', async () => {
@@ -142,6 +183,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /usage-panel/);
     assert.match(html, /usage-model/);
     assert.match(html, /usage-limits/);
+    assert.match(html, /id="file-upload"/);
+    assert.match(html, /attachment-list/);
     const script = await (await fetch(app.base + '/app.js')).text();
     assert.match(script, /function renderMarkdown/);
     assert.match(script, /markdown-content/);
@@ -154,12 +197,17 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /last_active_at_ms/);
     assert.match(script, /history\.pushState/);
     assert.match(script, /window\.addEventListener\('popstate'/);
+    assert.match(script, /function imageFigure/);
+    assert.match(script, /function readAttachment/);
+    assert.match(script, /attachments/);
     assert.doesNotMatch(script, /innerHTML/);
     const style = await (await fetch(app.base + '/style.css')).text();
     assert.match(style, /\.markdown-code/);
     assert.match(style, /\.markdown-content/);
     assert.match(style, /\.usage-panel/);
     assert.match(style, /overflow-anchor: none/);
+    assert.match(style, /\.chat-figure/);
+    assert.match(style, /\.attach-button/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }

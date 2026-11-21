@@ -153,6 +153,12 @@ export class JcodeAdapter {
     if (activity) this.observed.set(event.session_id, { status: activity, at: Date.now() });
   }
   history(id, limit = 120) { return this.call('peekSession', id, limit); }
+  async historyWithImages(id, limit = 120) {
+    return this.withAttachedClient(id, async (client) => {
+      if (typeof client.getHistoryWithImages === 'function') return client.getHistoryWithImages(id);
+      return { messages: await client.peekSession(id, limit), images: [] };
+    });
+  }
   async start(id, path) {
     const client = await this.getClient();
     return client.createSession(path);
@@ -173,8 +179,8 @@ export class JcodeAdapter {
       await client.close?.();
     }
   }
-  send(id, message) {
-    return this.withAttachedClient(id, (client) => client.sendMessage(id, message));
+  send(id, message, images = []) {
+    return this.withAttachedClient(id, (client) => client.sendMessage(id, message, images));
   }
   cancel(id) {
     return this.withAttachedClient(id, (client) => client.cancel(id));

@@ -37,6 +37,14 @@
 .usage-grid span { overflow:hidden; color:var(--muted); font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
 .usage-grid strong { margin-top:4px; overflow:hidden; color:#eef2ff; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
 .usage-grid .usage-wide { grid-column:1 / -1; }
+.chat-figure { max-width:min(560px,100%); margin:10px 0 0; overflow:hidden; border:1px solid var(--line); border-radius:12px; background:#0b101c; }
+.chat-figure img { display:block; width:100%; max-height:420px; object-fit:contain; background:#0b101c; }
+.chat-figure figcaption { padding:7px 10px; color:var(--muted); font-size:10px; }
+.attachment-list { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+.attachment-chip { display:flex; align-items:center; gap:6px; max-width:100%; padding:5px 8px; border:1px solid var(--line); border-radius:9px; color:#dbe4ff; background:#1b2437; font-size:11px; }
+.attachment-chip span { max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.attachment-chip button { width:20px; height:20px; padding:0; border:0; border-radius:6px; color:#cbd5e1; background:transparent; }
+.attachment-chip button:hover { color:#fff; background:#354363; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--bg); }
@@ -146,6 +154,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .composer { margin: 0 clamp(12px, 5vw, 76px) 18px; padding: 11px 12px 9px; border: 1px solid #354363; border-radius: 17px; background: #151c2c; box-shadow: var(--shadow); }
 .composer textarea { display: block; width: 100%; min-height: 42px; max-height: 180px; padding: 4px 3px; border: 0; outline: 0; resize: none; color: #fff; background: transparent; font-size: 14px; line-height: 1.5; }
 .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.attach-button { display:flex; align-items:center; gap:4px; min-height:32px; padding:5px 8px; border:1px solid var(--line); border-radius:9px; color:#b9c5dc; background:var(--panel); font-size:11px; font-weight:700; cursor:pointer; }
+.attach-button:hover { border-color:var(--accent-strong); color:#fff; background:#2a3560; }
+.attach-button input { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.attach-button:has(input:disabled) { opacity:.45; cursor:not-allowed; }
 .composer-hint { color: var(--muted); font-size: 10px; }
 .composer-buttons, .actions { display: flex; gap: 7px; }
 .primary, .secondary { min-height: 34px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; color: #dbe4ff; background: var(--panel-raised); font-size: 12px; font-weight: 700; }
