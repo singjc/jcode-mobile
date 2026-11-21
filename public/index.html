@@ -81,6 +81,14 @@
           <div class="usage-wide"><span>Limits</span><strong id="usage-limits">Not reported by bridge</strong></div>
         </div>
       </details>
+      <details id="model-controls" class="model-controls hidden">
+        <summary><span>Model &amp; effort</span><span id="model-controls-summary" class="muted">Choose a session</span></summary>
+        <div class="model-controls-grid">
+          <label>Model / provider<select id="model-select" disabled><option value="">Not available</option></select></label>
+          <label>Reasoning effort<select id="effort-select" disabled><option value="">Not available</option></select></label>
+          <p id="model-controls-note" class="model-controls-note">Settings apply to the next turn.</p>
+        </div>
+      </details>
       <div class="transcript" id="transcript" aria-live="polite">
         <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p><span class="empty-tip">Your conversation will appear here</span></div>
       </div>

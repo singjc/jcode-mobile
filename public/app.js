@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
-const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done' };
+const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null };
 let toastTimer;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 async function request(route, options = {}) {
@@ -39,6 +39,7 @@ function statusView(value) { return value === 'running' ? 'Working' : value === 
 function activityView(value) { return value === 'thinking' ? 'Thinking' : value === 'working' ? 'Working' : value === 'tool' ? 'Tool' : value === 'review' ? 'Review' : value === 'reconnecting' ? 'Reconnecting' : 'Done'; }
 function setActivity(value) {
   state.activity = value;
+  updateSettingsAvailability();
   const view = activityView(value);
   const pill = $('session-status');
   if (pill) {
@@ -105,6 +106,89 @@ async function loadUsage(id) {
     if (state.active === id) renderUsage(runtime);
   } catch (error) {
     if (state.active === id) renderUsage({ available: false, reason: error.status === 401 ? 'Sign in to view usage' : 'Usage unavailable' });
+  }
+}
+function clearSettings() {
+  state.settings = null;
+  $('model-controls').classList.add('hidden');
+  $('model-controls-summary').textContent = 'Choose a session';
+  $('model-controls-note').textContent = 'Settings apply to the next turn.';
+  $('model-controls-note').classList.remove('error');
+  $('model-select').replaceChildren(el('option', '', 'Not available'));
+  $('effort-select').replaceChildren(el('option', '', 'Not available'));
+  updateSettingsAvailability();
+}
+function settingsBusy() { return ['thinking', 'working', 'tool', 'review', 'reconnecting'].includes(state.activity); }
+function updateSettingsAvailability() {
+  const settings = state.settings;
+  if (!$('model-select')) return;
+  const hasModels = Array.isArray(settings?.models) && settings.models.length > 0;
+  $('model-select').disabled = !settings?.supports_model || (!hasModels && !settings?.current_model) || settingsBusy();
+  $('effort-select').disabled = !settings?.supports_effort || settingsBusy();
+}
+function renderSettings(settings) {
+  state.settings = settings || null;
+  const panel = $('model-controls');
+  panel.classList.remove('hidden');
+  const modelSelect = $('model-select');
+  const effortSelect = $('effort-select');
+  modelSelect.replaceChildren();
+  effortSelect.replaceChildren();
+  if (!settings?.available) {
+    $('model-controls-summary').textContent = 'Unavailable';
+    $('model-controls-note').textContent = settings?.reason || 'Model and effort controls are unavailable.';
+    $('model-controls-note').classList.add('error');
+    modelSelect.append(el('option', '', 'Not available'));
+    effortSelect.append(el('option', '', 'Not available'));
+    updateSettingsAvailability();
+    return;
+  }
+  const models = Array.isArray(settings.models) ? settings.models : [];
+  for (const model of models) {
+    const option = document.createElement('option');
+    option.value = model.id;
+    option.textContent = model.provider ? `${model.provider} · ${model.id}` : model.id;
+    option.disabled = model.available === false;
+    modelSelect.append(option);
+  }
+  if (!models.length) modelSelect.append(el('option', '', 'No models reported'));
+  if (settings.current_model && !models.some((model) => model.id === settings.current_model)) {
+    const option = document.createElement('option');
+    option.value = settings.current_model; option.textContent = settings.current_provider ? `${settings.current_provider} · ${settings.current_model}` : settings.current_model;
+    modelSelect.append(option);
+  }
+  modelSelect.value = settings.current_model || '';
+  const choose = el('option', '', 'Choose effort'); choose.value = ''; effortSelect.append(choose);
+  for (const effort of (Array.isArray(settings.effort_options) ? settings.effort_options : [])) {
+    const option = document.createElement('option'); option.value = effort; option.textContent = effort[0].toUpperCase() + effort.slice(1); effortSelect.append(option);
+  }
+  effortSelect.value = settings.current_effort || '';
+  const modelLabel = [settings.current_provider, settings.current_model].filter(Boolean).join(' · ') || 'Model not reported';
+  $('model-controls-summary').textContent = modelLabel;
+  $('model-controls-note').textContent = settings.current_provider ? `${settings.current_provider} · Changes apply when JCode is idle.` : 'Changes apply when JCode is idle.';
+  $('model-controls-note').classList.remove('error');
+  updateSettingsAvailability();
+}
+async function loadSettings(id) {
+  if (!id) return;
+  try {
+    const { settings } = await request(`/api/sessions/${encodeURIComponent(id)}/settings`);
+    if (state.active === id) renderSettings(settings);
+  } catch (error) {
+    if (state.active === id) renderSettings({ available: false, reason: error.status === 401 ? 'Sign in to change model settings' : 'Model settings unavailable' });
+  }
+}
+async function changeSetting(field, value) {
+  if (!state.active || !value) return;
+  const id = state.active;
+  try {
+    await post(`/api/sessions/${encodeURIComponent(id)}/settings`, { [field]: value });
+    if (state.active !== id) return;
+    await loadSettings(id);
+    toast(field === 'model' ? 'Model updated for the next turn' : 'Reasoning effort updated for the next turn');
+  } catch (error) {
+    if (state.active === id) await loadSettings(id);
+    toast(error.message);
   }
 }
 function transcriptNearBottom() {
@@ -424,7 +508,8 @@ function connectStream(id) {
     else if (event.ev === 'tool_input_delta') { setActivity('tool'); updateTool(event, id); }
     else if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
     else if (event.ev === 'permission_request') { setActivity('review'); addApproval(event, id); }
-    else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); loadUsage(id); refreshSessions(true); }
+    else if (event.ev === 'model_info' || event.ev === 'models') loadSettings(id);
+    else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); loadUsage(id); loadSettings(id); refreshSessions(true); }
     else if (['tool_start', 'tool_exec', 'tool_done'].includes(event.ev)) updateTool(event, id);
     else if (event.ev === 'stream_unavailable') { setActivity('done'); connection(true, 'Connected to JCode'); toast('The workstation is actively using this session. Mobile will refresh its transcript automatically.'); }
     else if (event.ev === 'stream_error') { setActivity('reconnecting'); toast(event.message || 'Session stream disconnected'); }
@@ -450,11 +535,12 @@ async function openSession(id, { updateHistory = true } = {}) {
   clearApprovals();
   clearAttachments();
   clearUsage();
+  clearSettings();
   app.classList.add('in-chat');
   $('composer').classList.remove('disabled-composer');
   for (const name of ['prompt','send','stop','rename','file-upload']) $(name).disabled = false;
   const loading = el('div', 'empty-state loading-state'); loading.append(el('div', 'loading-orb'), el('h2', '', 'Loading conversation…'), el('p', '', 'Reconnecting to this session')); $('transcript').replaceChildren(loading);
-  renderTitle(); renderSessions(); connectStream(id); await Promise.all([loadHistory(), loadUsage(id)]);
+  renderTitle(); renderSessions(); connectStream(id); await Promise.all([loadHistory(), loadUsage(id), loadSettings(id)]);
   sessionStorage.setItem('jcode-mobile-session', id);
 }
 function showSessionList() {
@@ -465,6 +551,7 @@ function showSessionList() {
   clearAttachments();
   $('file-upload').disabled = true;
   clearUsage();
+  clearSettings();
   renderSessions();
 }
 function back() {
@@ -552,6 +639,8 @@ $('toggle-password').addEventListener('click', () => {
 });
 $('composer').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
 $('file-upload').addEventListener('change', selectAttachments);
+$('model-select').addEventListener('change', (event) => changeSetting('model', event.target.value));
+$('effort-select').addEventListener('change', (event) => changeSetting('effort', event.target.value));
 $('prompt').addEventListener('input', resizePrompt);
 $('prompt').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } });
 $('back').addEventListener('click', back);
@@ -586,8 +675,8 @@ window.addEventListener('popstate', () => {
   if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) openSession(history.state.sessionId, { updateHistory: false });
   else showSessionList();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); } } });
-setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) loadUsage(state.active); } }, 20_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); loadSettings(state.active); } } });
+setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);
 (async () => {
   try {
     const { authenticated } = await request('/api/auth');

@@ -37,6 +37,18 @@
 .usage-grid span { overflow:hidden; color:var(--muted); font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
 .usage-grid strong { margin-top:4px; overflow:hidden; color:#eef2ff; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
 .usage-grid .usage-wide { grid-column:1 / -1; }
+.model-controls { width:min(760px,calc(100% - 28px)); margin:8px auto 0; border:1px solid var(--line); border-radius:13px; color:#dbe4ff; background:#0f1728cc; box-shadow:0 8px 22px #0002; }
+.model-controls summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:38px; padding:9px 13px; cursor:pointer; list-style:none; font-size:12px; font-weight:700; }
+.model-controls summary::-webkit-details-marker { display:none; }
+.model-controls summary::after { color:var(--muted); content:'+'; font-size:16px; font-weight:400; }
+.model-controls[open] summary::after { content:'−'; }
+.model-controls summary .muted { overflow:hidden; color:var(--muted); font-size:10px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.model-controls-grid { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(150px,1fr); gap:9px; padding:0 10px 10px; }
+.model-controls-grid label { display:flex; flex-direction:column; gap:5px; min-width:0; color:var(--muted); font-size:9px; font-weight:700; }
+.model-controls-grid select { width:100%; min-height:34px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; color:#eef2ff; background:var(--panel); font-size:11px; }
+.model-controls-grid select:disabled { opacity:.55; }
+.model-controls-note { grid-column:1 / -1; margin:0; color:var(--muted); font-size:10px; line-height:1.4; }
+.model-controls-note.error { color:#fca5a5; }
 .chat-figure { max-width:min(560px,100%); margin:10px 0 0; overflow:hidden; border:1px solid var(--line); border-radius:12px; background:#0b101c; }
 .chat-figure img { display:block; width:100%; max-height:420px; object-fit:contain; background:#0b101c; }
 .chat-figure figcaption { padding:7px 10px; color:var(--muted); font-size:10px; }
@@ -210,6 +222,9 @@ dialog::backdrop { background: #02040aaa; backdrop-filter: blur(5px); }
   .status-pill { padding: 5px 8px; font-size: 9px; }
   .usage-panel { width:calc(100% - 20px); margin-top:8px; }
   .usage-grid { grid-template-columns:repeat(2,1fr); }
+  .model-controls { width:calc(100% - 20px); }
+  .model-controls-grid { grid-template-columns:1fr; }
+  .model-controls-note { grid-column:auto; }
   .transcript { gap: 17px; padding: 20px 12px 12px; }
   .message, .tool-live { max-width: 94%; }
   .bubble { padding: 11px 13px; font-size: 13px; }

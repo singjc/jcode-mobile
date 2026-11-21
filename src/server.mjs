@@ -189,7 +189,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           if (!(await fsp.stat(b.path).catch(() => null))?.isDirectory()) throw bad('Working directory not found');
           return json(res, 201, { session: await adapter.start('', b.path) });
         }
-        const m = route.match(/^\/api\/sessions\/([^/]+)\/(history|stream|runtime|send|cancel|decision|rename)$/);
+        const m = route.match(/^\/api\/sessions\/([^/]+)\/(history|stream|runtime|settings|send|cancel|decision|rename)$/);
         if (!m) return json(res, 404, { error: 'Unknown API route' });
         const id = decodeURIComponent(m[1]);
         const op = m[2];
@@ -209,13 +209,17 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           if (typeof adapter.runtime !== 'function') return json(res, 200, { runtime: { available: false, reason: 'Runtime usage is not supported by this JCode bridge.' } });
           return json(res, 200, { runtime: await adapter.runtime(id) });
         }
+        if (op === 'settings' && method === 'GET') {
+          if (typeof adapter.settings !== 'function') return json(res, 200, { settings: { available: false, reason: 'Model selection is not supported by this JCode bridge.' } });
+          return json(res, 200, { settings: await adapter.settings(id) });
+        }
         if (op === 'stream' && method === 'GET') {
           res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
           res.write('retry: 2000\n: connected\n\n');
           const safeEmit = (event) => {
             if (!res.writableEnded) {
               const sanitized = { ev: event.ev, session_id: id };
-              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'message', 'call_id', 'output', 'error', 'exit_code']) {
+              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'message', 'call_id', 'output', 'error', 'exit_code']) {
                 if (typeof event[field] === 'string') sanitized[field] = event[field].slice(0, 24_000);
               }
               try {
@@ -236,6 +240,22 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         if (method !== 'POST') throw bad('Method not allowed', 405);
         if (op === 'cancel') { await adapter.cancel(id); return json(res, 200, { ok: true }); }
         const b = await bodyJson(req, op === 'send' ? MAX_SEND_BODY_BYTES : 16_384);
+        if (op === 'settings') {
+          const hasModel = Object.hasOwn(b, 'model');
+          const hasEffort = Object.hasOwn(b, 'effort');
+          if (!hasModel && !hasEffort) throw bad('Choose a model or reasoning effort');
+          if (hasModel && (typeof b.model !== 'string' || b.model.length < 1 || b.model.length > 300)) throw bad('Invalid model');
+          if (hasEffort && (typeof b.effort !== 'string' || b.effort.length < 1 || b.effort.length > 40)) throw bad('Invalid reasoning effort');
+          if (hasModel) {
+            if (typeof adapter.setModel !== 'function') throw bad('Model switching is not supported by this JCode bridge.', 501);
+            await adapter.setModel(id, b.model);
+          }
+          if (hasEffort) {
+            if (typeof adapter.setEffort !== 'function') throw bad('Reasoning effort is not supported by this JCode bridge.', 501);
+            await adapter.setEffort(id, b.effort);
+          }
+          return json(res, 200, { ok: true });
+        }
         if (op === 'send') {
           if (typeof b.prompt !== 'string' || b.prompt.length > 15_000) throw bad('Prompt must be 0–15,000 characters');
           const prepared = await prepareAttachments(session, b.attachments);

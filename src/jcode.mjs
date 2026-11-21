@@ -10,6 +10,7 @@ export class JcodeAdapter {
     this.watching = new Map();
     this.observed = new Map();
     this.usage = new Map();
+    this.selected = new Map();
     this.globalWatcher = null;
     this.globalUnsupported = false;
     this.presenceBaseline = new Map();
@@ -21,6 +22,7 @@ export class JcodeAdapter {
         this.client = client;
         this.observed.clear(); // Never carry live-state assumptions across daemon connections.
         this.usage.clear();
+        this.selected.clear();
         return client;
       })
         .finally(() => { this.connecting = null; });
@@ -115,15 +117,17 @@ export class JcodeAdapter {
       const route = info.routes?.find((candidate) => candidate.provider === info.provider && candidate.model === info.model)
         || info.routes?.find((candidate) => candidate.model === info.model);
       const tokenUsage = this.usage.get(id);
+      const selected = this.selected.get(id);
       return {
         available: true,
-        provider: info.provider ?? null,
-        model: info.model ?? null,
+        provider: info.provider ?? selected?.provider ?? null,
+        model: info.model ?? selected?.model ?? null,
         available_routes: Array.isArray(info.routes) ? info.routes.filter((candidate) => candidate.available).length : null,
         route_count: Array.isArray(info.routes) ? info.routes.length : null,
         tracked_turns: route?.usage?.count ?? null,
         selected_turns: route?.usage?.selection_count ?? null,
         token_usage: tokenUsage ? { ...tokenUsage } : null,
+        reasoning_effort: selected?.effort ?? null,
         limits: null,
         limits_note: 'The installed JCode bridge does not report provider limit values.'
       };
@@ -132,6 +136,16 @@ export class JcodeAdapter {
   observe(event, source = 'session') {
     if (typeof event?.session_id !== 'string' || !event.session_id) return;
     let activity;
+    if (event.ev === 'model_info' || event.ev === 'runtime_info') {
+      const previous = this.selected.get(event.session_id) || {};
+      this.selected.set(event.session_id, {
+        ...previous,
+        provider: typeof event.provider === 'string' ? event.provider : previous.provider,
+        model: typeof event.model === 'string' ? event.model : previous.model,
+        effort: typeof event.reasoning_effort === 'string' ? event.reasoning_effort : previous.effort
+      });
+      return;
+    }
     if (event.ev === 'token_usage') {
       // A selected session can be visible through both the global observer and
       // its per-session stream. Prefer the global stream when available so one
@@ -151,6 +165,52 @@ export class JcodeAdapter {
     else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta', 'background_progress'].includes(event.ev)) activity = 'running';
     else if (event.ev === 'turn_done') activity = 'idle';
     if (activity) this.observed.set(event.session_id, { status: activity, at: Date.now() });
+  }
+  async settings(id) {
+    return this.withAttachedClient(id, async (client) => {
+      if (typeof client.listModels !== 'function') return { available: false, reason: 'Model selection is not supported by this JCode bridge.' };
+      let catalog;
+      try { catalog = await client.listModels(id); }
+      catch { return { available: false, reason: 'Model selection is not available from this JCode bridge.' }; }
+      let runtime = null;
+      if (typeof client.getRuntimeInfo === 'function') {
+        try { runtime = await client.getRuntimeInfo(id); } catch { /* model catalog is still useful */ }
+      }
+      const selected = this.selected.get(id) || {};
+      const routes = Array.isArray(runtime?.routes) ? runtime.routes : [];
+      const models = (Array.isArray(catalog?.models) ? catalog.models : []).map((model) => {
+        const route = routes.find((candidate) => candidate.model === model);
+        return { id: model, provider: route?.provider ?? null, available: route?.available !== false };
+      });
+      const currentModel = catalog?.current ?? runtime?.model ?? selected.model ?? null;
+      const currentRoute = routes.find((route) => route.model === currentModel);
+      return {
+        available: true,
+        models,
+        current_model: currentModel,
+        current_provider: runtime?.provider ?? currentRoute?.provider ?? selected.provider ?? null,
+        current_effort: selected.effort ?? null,
+        effort_options: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+        supports_model: typeof client.setModel === 'function',
+        supports_effort: typeof client.setReasoningEffort === 'function'
+      };
+    });
+  }
+  async setModel(id, model) {
+    return this.withAttachedClient(id, async (client) => {
+      if (typeof client.setModel !== 'function') throw Object.assign(new Error('Model switching is not supported by this JCode bridge.'), { status: 501 });
+      await client.setModel(id, model);
+      const selected = this.selected.get(id) || {};
+      this.selected.set(id, { ...selected, model });
+    });
+  }
+  async setEffort(id, effort) {
+    return this.withAttachedClient(id, async (client) => {
+      if (typeof client.setReasoningEffort !== 'function') throw Object.assign(new Error('Reasoning effort is not supported by this JCode bridge.'), { status: 501 });
+      await client.setReasoningEffort(id, effort);
+      const selected = this.selected.get(id) || {};
+      this.selected.set(id, { ...selected, effort });
+    });
   }
   history(id, limit = 120) { return this.call('peekSession', id, limit); }
   async historyWithImages(id, limit = 120) {
@@ -262,5 +322,6 @@ export class JcodeAdapter {
     await this.client?.close?.();
     this.client = null;
     this.usage.clear();
+    this.selected.clear();
   }
 }

@@ -13,6 +13,9 @@ async function fixture() {
     history: async (id) => [{ role: 'user', content: '<script>safe text</script>' }],
     historyWithImages: async (id) => ({ messages: [{ role: 'user', content: '<script>safe text</script>' }], images: [] }),
     runtime: async (id) => ({ available: true, provider: 'demo', model: `model-${id}`, available_routes: 2, route_count: 3, tracked_turns: 4, selected_turns: 5, token_usage: { input: 120, output: 45, turns: 1 }, limits: null, limits_note: 'Not reported by fixture bridge' }),
+    settings: async () => ({ available: true, models: [{ id: 'demo/model-a', provider: 'demo', available: true }, { id: 'anthropic/model-b', provider: 'anthropic', available: true }], current_model: 'demo/model-a', current_provider: 'demo', current_effort: null, effort_options: ['minimal', 'low', 'medium', 'high'], supports_model: true, supports_effort: true }),
+    setModel: async (id, model) => called.push(['setModel', id, model]),
+    setEffort: async (id, effort) => called.push(['setEffort', id, effort]),
     listen: async (_id, emit) => {
       emit({ ev: 'text_delta', text: 'Hello' });
       emit({ ev: 'tool_exec', call_id: 'call-1', output: 'tool output', secret: 'must not pass' });
@@ -62,12 +65,16 @@ test('authenticated workflow: list, history, send, permission, stop, rename, new
     assert.equal((await history.json()).messages[0].content, '<script>safe text</script>');
     const runtime = await fetch(app.base + '/api/sessions/s-1/runtime', { headers });
     assert.deepEqual((await runtime.json()).runtime, { available: true, provider: 'demo', model: 'model-s-1', available_routes: 2, route_count: 3, tracked_turns: 4, selected_turns: 5, token_usage: { input: 120, output: 45, turns: 1 }, limits: null, limits_note: 'Not reported by fixture bridge' });
+    const settings = await fetch(app.base + '/api/sessions/s-1/settings', { headers });
+    assert.equal((await settings.json()).settings.current_provider, 'demo');
+    assert.equal((await app.post('/api/sessions/s-1/settings', { model: 'anthropic/model-b' }, cookie)).status, 200);
+    assert.equal((await app.post('/api/sessions/s-1/settings', { effort: 'high' }, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions/s-1/send', { prompt: 'continue' }, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions/s-1/cancel', {}, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions/s-1/decision', { request_id: 'r1', decision: 'deny' }, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions/s-1/rename', { title: 'Reader' }, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions', { path: '/tmp' }, cookie)).status, 201);
-    assert.deepEqual(app.called, [['send','s-1','continue'],['cancel','s-1'],['decision','s-1','r1','deny'],['rename','s-1','Reader'],['new','/tmp']]);
+    assert.deepEqual(app.called, [['setModel','s-1','anthropic/model-b'],['setEffort','s-1','high'],['send','s-1','continue'],['cancel','s-1'],['decision','s-1','r1','deny'],['rename','s-1','Reader'],['new','/tmp']]);
     assert.equal((await app.post('/api/sessions/s-1/decision', { request_id: 'r2', decision: 'allow_always' }, cookie)).status, 400);
     assert.equal((await app.post('/api/sessions/s-1/send', { prompt: 'x'.repeat(16_000) }, cookie)).status, 400);
     assert.equal((await app.post('/api/sessions/invalid/cancel', {}, cookie)).status, 404);
@@ -183,6 +190,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /usage-panel/);
     assert.match(html, /usage-model/);
     assert.match(html, /usage-limits/);
+    assert.match(html, /model-controls/);
+    assert.match(html, /model-select/);
+    assert.match(html, /effort-select/);
     assert.match(html, /id="file-upload"/);
     assert.match(html, /attachment-list/);
     const script = await (await fetch(app.base + '/app.js')).text();
@@ -193,6 +203,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /markdown-content/);
     assert.match(script, /previous\?\.classList\.contains\('assistant'\)/);
     assert.match(script, /loadUsage/);
+    assert.match(script, /loadSettings/);
+    assert.match(script, /changeSetting/);
     assert.match(script, /Observed since connection/);
     assert.match(script, /function transcriptNearBottom/);
     assert.match(script, /function sessionRecency/);
@@ -211,6 +223,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.markdown-table/);
     assert.match(style, /\.markdown-content/);
     assert.match(style, /\.usage-panel/);
+    assert.match(style, /\.model-controls/);
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);
     assert.match(style, /\.attach-button/);

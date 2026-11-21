@@ -109,10 +109,48 @@ test('reports runtime model metadata and counts observed token usage once', asyn
     tracked_turns: 7,
     selected_turns: 9,
     token_usage: { input: 100, output: 20, cache_read_input: 5, cache_creation_input: 0, turns: 1, observed_at: runtime.token_usage.observed_at },
+    reasoning_effort: null,
     limits: null,
     limits_note: 'The installed JCode bridge does not report provider limit values.'
   });
   assert.deepEqual(calls, [['attach', 's-1'], ['detach', 's-1'], ['close']]);
+});
+
+test('lists and changes session model and reasoning effort through compatible SDK methods', async () => {
+  const calls = [];
+  const client = {
+    attachSession: async (id) => calls.push(['attach', id]),
+    listModels: async () => ({ models: ['openai/gpt-test', 'anthropic/claude-test'], current: 'openai/gpt-test' }),
+    getRuntimeInfo: async () => ({ provider: 'openai', model: 'openai/gpt-test', routes: [
+      { provider: 'openai', model: 'openai/gpt-test', available: true },
+      { provider: 'anthropic', model: 'anthropic/claude-test', available: true }
+    ]}),
+    setModel: async (id, model) => calls.push(['setModel', id, model]),
+    setReasoningEffort: async (id, effort) => calls.push(['setEffort', id, effort]),
+    detachSession: async (id) => calls.push(['detach', id]),
+    close: async () => calls.push(['close'])
+  };
+  const adapter = new JcodeAdapter({ connect: async () => client });
+  assert.deepEqual(await adapter.settings('s-1'), {
+    available: true,
+    models: [
+      { id: 'openai/gpt-test', provider: 'openai', available: true },
+      { id: 'anthropic/claude-test', provider: 'anthropic', available: true }
+    ],
+    current_model: 'openai/gpt-test',
+    current_provider: 'openai',
+    current_effort: null,
+    effort_options: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    supports_model: true,
+    supports_effort: true
+  });
+  await adapter.setModel('s-1', 'anthropic/claude-test');
+  await adapter.setEffort('s-1', 'high');
+  assert.deepEqual(calls, [
+    ['attach', 's-1'], ['detach', 's-1'], ['close'],
+    ['attach', 's-1'], ['setModel', 's-1', 'anthropic/claude-test'], ['detach', 's-1'], ['close'],
+    ['attach', 's-1'], ['setEffort', 's-1', 'high'], ['detach', 's-1'], ['close']
+  ]);
 });
 
 test('distinguishes attached user sessions from agent activity, without guessing', async () => {
