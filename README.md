@@ -44,7 +44,7 @@ npm install
 npm run up
 ```
 
-The command returns after it starts `jcode api-bridge` and JCode Mobile in the background. It does not start a second JCode agent. The launcher records only its own process IDs in an ignored runtime directory.
+The command returns after it starts `jcode api-bridge` and JCode Mobile in the background. It does not start a second JCode agent. If either service is already running, the launcher detects it and leaves it alone. The launcher records only its own process IDs in an ignored runtime directory.
 
 Use these commands when needed:
 

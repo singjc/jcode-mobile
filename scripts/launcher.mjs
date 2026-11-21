@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { access, mkdir, open, readFile, rm, writeFile, rename } from 'node:fs/promises';
+import { access, mkdir, open, readFile, readdir, rm, writeFile, rename } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,6 +75,22 @@ async function ownedProcess(service, entry) {
   return Boolean(line && line.includes(service.match));
 }
 
+async function externalProcess(name, service) {
+  if (process.platform !== 'linux') return 0;
+  const scan = process.env.JCODE_MOBILE_EXTERNAL_SCAN;
+  if (scan === '0' || scan === 'none' || (scan && scan !== 'all' && scan !== name)) return 0;
+  let entries;
+  try { entries = await readdir('/proc'); } catch { return 0; }
+  for (const value of entries) {
+    if (!/^\d+$/.test(value)) continue;
+    const pid = Number(value);
+    if (pid === process.pid) continue;
+    const line = await commandLine(pid);
+    if (line && line.includes(service.match)) return pid;
+  }
+  return 0;
+}
+
 async function resolveExecutable(command) {
   if (path.isAbsolute(command)) {
     try {
@@ -134,6 +150,12 @@ async function startService(name, service, state) {
   }
   if (current) delete state.processes[name];
 
+  const existing = await externalProcess(name, service);
+  if (existing) {
+    console.log(`${name}=ALREADY_RUNNING_EXTERNAL pid=${existing}`);
+    return null;
+  }
+
   const executable = await resolveExecutable(service.command);
 
   await mkdir(logsDir, { recursive: true, mode: 0o700 });
@@ -183,7 +205,8 @@ async function status() {
         console.log(`${name}=RUNNING pid=${entry.pid}`);
       } else {
         if (entry) { delete state.processes[name]; changed = true; }
-        console.log(`${name}=NOT_RUNNING`);
+        const existing = await externalProcess(name, service);
+        console.log(existing ? `${name}=EXTERNAL_RUNNING pid=${existing}` : `${name}=NOT_RUNNING`);
       }
     }
     if (changed) await writeState(state);
