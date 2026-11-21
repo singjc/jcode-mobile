@@ -107,6 +107,14 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /data-filter="approval"/);
     assert.match(html, /activity-banner/);
     assert.match(html, /activity-text/);
+    const script = await (await fetch(app.base + '/app.js')).text();
+    assert.match(script, /function renderMarkdown/);
+    assert.match(script, /markdown-content/);
+    assert.match(script, /previous\?\.classList\.contains\('assistant'\)/);
+    assert.doesNotMatch(script, /innerHTML/);
+    const style = await (await fetch(app.base + '/style.css')).text();
+    assert.match(style, /\.markdown-code/);
+    assert.match(style, /\.markdown-content/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }

@@ -1,4 +1,4 @@
-# JCode Mobile - local Android-friendly dashboard (v0.1.7)
+# JCode Mobile - local Android-friendly dashboard (v0.1.8)
 
 A **private, mobile-first web client** for the JCode agent on a Linux laptop/workstation. This app attaches to **your existing JCode daemon and its sessions** via the official `@1jehuang/jcode-sdk` API; it does not start a separate agent, move code, or upload transcripts to a service.
 
@@ -126,6 +126,10 @@ The mobile conversation view now uses a cleaner assistant and user message layou
 ## v0.1.7 activity filters and startup reliability (2026-11-21)
 
 Working and Review filters now receive activity events across saved sessions through one optional global observer. The launcher waits for the bridge handshake before starting the mobile server, preventing a startup race that could leave the dashboard showing the workstation bridge as unavailable.
+
+## v0.1.8 Markdown chat rendering (2026-11-21)
+
+Assistant replies now render common Markdown safely, including headings, lists, emphasis, links, inline code, code blocks, and quotes. Consecutive assistant messages are grouped into one chat bubble, while tool output remains separate and internal reasoning events stay out of the transcript.
 
 ## v0.1.5 direct service command (2026-11-21)
 

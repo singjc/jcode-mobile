@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
-const state = { sessions: [], active: null, eventSource: null, live: null, knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done' };
+const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done' };
 let toastTimer;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 async function request(route, options = {}) {
@@ -113,14 +113,100 @@ function renderTitle() {
   $('session-status').textContent = (connected(s) ? 'Connected · ' : '') + statusView(st);
   if (state.activity && state.activity !== 'done') setActivity(state.activity);
 }
+function appendInline(parent, text) {
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\[[^\]\n]+\]\([^\)\n]+\)|\*[^*\n]+\*|_[^_\n]+_)/g;
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    const token = match[0];
+    const start = match.index ?? 0;
+    if (start > cursor) parent.append(document.createTextNode(text.slice(cursor, start)));
+    if (token.startsWith('`')) {
+      parent.append(el('code', 'inline-code', token.slice(1, -1)));
+    } else if (token.startsWith('**') || token.startsWith('__')) {
+      const strong = el('strong'); appendInline(strong, token.slice(2, -2)); parent.append(strong);
+    } else if (token.startsWith('~~')) {
+      const del = el('del'); appendInline(del, token.slice(2, -2)); parent.append(del);
+    } else if (token.startsWith('[')) {
+      const parts = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const href = parts?.[2]?.trim() || '';
+      if (parts && /^(https?:|mailto:)/i.test(href)) {
+        const link = el('a', '', parts[1]); link.href = href; link.target = '_blank'; link.rel = 'noreferrer'; parent.append(link);
+      } else {
+        parent.append(document.createTextNode(token));
+      }
+    } else {
+      const emphasis = el('em'); appendInline(emphasis, token.slice(1, -1)); parent.append(emphasis);
+    }
+    cursor = start + token.length;
+  }
+  if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
+}
+function renderMarkdown(target, markdown) {
+  target.replaceChildren();
+  const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+  let paragraph = [];
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const block = el('p');
+    paragraph.forEach((line, index) => { if (index) block.append(document.createElement('br')); appendInline(block, line); });
+    target.append(block); paragraph = [];
+  };
+  for (let index = 0; index < lines.length; index++) {
+    let line = lines[index];
+    const fence = line.match(/^\s*```\s*([^\s`]*)\s*$/);
+    if (fence) {
+      flushParagraph();
+      const code = [];
+      index++;
+      while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) code.push(lines[index++]);
+      const pre = el('pre', 'markdown-code'); pre.append(el('code', '', code.join('\n'))); target.append(pre);
+      continue;
+    }
+    const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) { flushParagraph(); const block = el(`h${heading[1].length}`); appendInline(block, heading[2]); target.append(block); continue; }
+    const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
+    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (unordered || ordered) {
+      flushParagraph();
+      const list = el(ordered ? 'ol' : 'ul');
+      do {
+        const item = el('li'); appendInline(item, (ordered ? line.match(/^\s*\d+[.)]\s+(.+)$/) : line.match(/^\s*[-*+]\s+(.+)$/))[1]); list.append(item);
+        index++;
+        line = lines[index];
+      } while (line && (ordered ? /^\s*\d+[.)]\s+/.test(line) : /^\s*[-*+]\s+/.test(line)));
+      index--; target.append(list); continue;
+    }
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    if (quote) { flushParagraph(); const block = el('blockquote'); appendInline(block, quote[1]); target.append(block); continue; }
+    if (!line.trim()) flushParagraph();
+    else paragraph.push(line);
+  }
+  flushParagraph();
+}
+function setBubbleContent(body, role, content) {
+  if (role === 'assistant') renderMarkdown(body, content);
+  else body.textContent = content;
+}
 function bubble(role, content, live = false) {
+  content = String(content ?? '');
+  const previous = $('transcript').lastElementChild;
+  if (!live && role === 'assistant' && previous?.classList.contains('assistant') && !previous.querySelector('.live-tag')) {
+    const body = previous.querySelector('.bubble');
+    const combined = previous.dataset.content ? `${previous.dataset.content}\n\n${content}` : content;
+    previous.dataset.content = combined;
+    setBubbleContent(body, role, combined);
+    $('transcript').scrollTop = $('transcript').scrollHeight;
+    return previous;
+  }
   const item = el('article', 'message ' + (role === 'user' ? 'user' : role === 'tool' ? 'tool' : 'assistant'));
   if (role === 'tool') {
     const details = el('details'); details.append(el('summary', '', 'Tool output'));
     details.append(el('div', 'bubble', content)); item.append(details);
   } else {
     item.append(el('span', 'who', role === 'user' ? 'You' : 'JCode'));
-    item.append(el('div', 'bubble', content));
+    const body = el('div', role === 'assistant' ? 'bubble markdown-content' : 'bubble');
+    setBubbleContent(body, role, content); item.append(body);
+    item.dataset.content = content;
     if (live) item.append(el('span', 'live-tag', '● Streaming'));
   }
   $('transcript').append(item);
@@ -133,7 +219,7 @@ async function loadHistory() {
   try {
     const { messages } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
     if (state.active !== id) return;
-    const transcript = $('transcript'); transcript.replaceChildren(); state.live = null; state.toolCards.clear();
+    const transcript = $('transcript'); transcript.replaceChildren(); state.live = null; state.liveText = ''; state.toolCards.clear();
     if (!messages.length) {
       const empty = el('div', 'empty-state');
       empty.append(el('div', 'empty-icon', '✦'), el('h2', '', 'Start a new conversation'), el('p', '', 'Ask JCode to inspect, explain, or change something in this project.'), el('span', 'empty-tip', 'Enter to send · Shift+Enter for a new line'));
@@ -162,8 +248,10 @@ function addApproval(event, id) {
 }
 function updateLiveText(text) {
   setActivity('working');
-  if (!state.live) state.live = bubble('assistant', '', true);
-  const body = state.live.querySelector('.bubble'); body.textContent += text;
+  if (!state.live) { state.liveText = ''; state.live = bubble('assistant', '', true); }
+  state.liveText += text;
+  state.live.dataset.content = state.liveText;
+  setBubbleContent(state.live.querySelector('.bubble'), 'assistant', state.liveText);
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
 function updateTool(event, id) {
