@@ -46,6 +46,31 @@ test('sends image attachments and retrieves rendered history images', async () =
   ]);
 });
 
+test('falls back to unattached history and a truthful stream state for live sessions', async () => {
+  const calls = [];
+  const shareError = Object.assign(new Error("Session 'live-1' is already live but could not be shared safely with this connection."), { code: 'unknown_session' });
+  const readClient = {
+    peekSession: async (id, limit) => { calls.push(['peekSession', id, limit]); return [{ role: 'user', content: 'live transcript' }]; },
+    close: async () => calls.push(['read-close'])
+  };
+  const attachClient = {
+    events: () => ({ [Symbol.asyncIterator]() { return this; }, next: async () => ({ done: true }), return: async () => ({ done: true }) }),
+    attachSession: async () => { throw shareError; },
+    close: async () => calls.push(['attach-close'])
+  };
+  let connections = 0;
+  const adapter = new JcodeAdapter({ connect: async () => { connections++; return connections === 2 ? readClient : attachClient; } });
+  assert.deepEqual(await adapter.historyWithImages('live-1', 7), { messages: [{ role: 'user', content: 'live transcript' }], images: [] });
+  assert.deepEqual(calls, [['attach-close'], ['peekSession', 'live-1', 7]]);
+
+  const events = [];
+  const release = await adapter.listen('live-1', (event) => events.push(event));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events[0].ev, 'stream_unavailable');
+  release();
+  await adapter.watching.get('live-1')?.stopping;
+});
+
 test('reconnects after a cached bridge client closes unexpectedly', async () => {
   let connections = 0;
   const broken = {

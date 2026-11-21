@@ -397,6 +397,7 @@ function connectStream(id) {
     else if (event.ev === 'permission_request') { setActivity('review'); addApproval(event, id); }
     else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); loadUsage(id); refreshSessions(true); }
     else if (['tool_start', 'tool_exec', 'tool_done'].includes(event.ev)) updateTool(event, id);
+    else if (event.ev === 'stream_unavailable') { setActivity('done'); connection(true, 'Connected to JCode'); toast('The workstation is actively using this session. Mobile will refresh its transcript automatically.'); }
     else if (event.ev === 'stream_error') { setActivity('reconnecting'); toast(event.message || 'Session stream disconnected'); }
     else if (event.ev === 'session_status') {
       const next = status({ live_status: event.status });

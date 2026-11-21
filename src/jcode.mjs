@@ -154,10 +154,18 @@ export class JcodeAdapter {
   }
   history(id, limit = 120) { return this.call('peekSession', id, limit); }
   async historyWithImages(id, limit = 120) {
-    return this.withAttachedClient(id, async (client) => {
-      if (typeof client.getHistoryWithImages === 'function') return client.getHistoryWithImages(id);
-      return { messages: await client.peekSession(id, limit), images: [] };
-    });
+    try {
+      return await this.withAttachedClient(id, async (client) => {
+        if (typeof client.getHistoryWithImages === 'function') return client.getHistoryWithImages(id);
+        return { messages: await client.peekSession(id, limit), images: [] };
+      });
+    } catch (error) {
+      if (this.cannotShareLiveSession(error)) return { messages: await this.history(id, limit), images: [] };
+      throw error;
+    }
+  }
+  cannotShareLiveSession(error) {
+    return error?.code === 'unknown_session' || /already live|shared safely|not attached to session/i.test(error?.message || '');
   }
   async start(id, path) {
     const client = await this.getClient();
@@ -223,7 +231,8 @@ export class JcodeAdapter {
       }
     } catch (error) {
       if (state.alive) {
-        for (const callback of state.listeners) callback({ ev: 'stream_error', message: error?.message || 'Stream disconnected' });
+        const ev = this.cannotShareLiveSession(error) ? 'stream_unavailable' : 'stream_error';
+        for (const callback of state.listeners) callback({ ev, message: error?.message || 'Stream disconnected' });
       }
     } finally {
       await this.stopWatcher(id, state, stream);

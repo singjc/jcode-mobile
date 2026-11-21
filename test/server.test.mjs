@@ -200,6 +200,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /function imageFigure/);
     assert.match(script, /function readAttachment/);
     assert.match(script, /attachments/);
+    assert.match(script, /stream_unavailable/);
     assert.doesNotMatch(script, /innerHTML/);
     const style = await (await fetch(app.base + '/style.css')).text();
     assert.match(style, /\.markdown-code/);
