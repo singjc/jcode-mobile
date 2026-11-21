@@ -31,6 +31,9 @@ function status(s) {
 }
 function connected(s) { return s?.user_connected === true; }
 function presenceSupported() { return state.sessions.some(s => Object.hasOwn(s, 'user_connected')); }
+function sessionRecency(s) {
+  return Math.max(Number(s?.updated_at_ms) || 0, Number(s?.last_active_at_ms) || 0);
+}
 function el(tag, cls, text) { const v = document.createElement(tag); if (cls) v.className = cls; if (text !== undefined) v.textContent = text; return v; }
 function statusView(value) { return value === 'running' ? 'Working' : value === 'approval' ? 'Review' : value === 'idle' ? 'Done' : value === 'unknown' ? 'Unknown' : 'Done'; }
 function activityView(value) { return value === 'thinking' ? 'Thinking' : value === 'working' ? 'Working' : value === 'tool' ? 'Tool' : value === 'review' ? 'Review' : value === 'reconnecting' ? 'Reconnecting' : 'Done'; }
@@ -119,9 +122,10 @@ function renderSessions() {
   const sessions = state.sessions
     .filter(s => (mode === 'all' || (mode === 'connected' && connected(s)) || status(s) === mode) && `${label(s)} ${s.working_dir || ''} ${s.session_id}`.toLowerCase().includes(q))
     .map((s, index) => ({ s, index }))
-    .sort((a, b) => Number(connected(b.s)) - Number(connected(a.s))
-      || Number(status(b.s) === 'approval') - Number(status(a.s) === 'approval')
+    .sort((a, b) => sessionRecency(b.s) - sessionRecency(a.s)
       || Number(status(b.s) === 'running') - Number(status(a.s) === 'running')
+      || Number(status(b.s) === 'approval') - Number(status(a.s) === 'approval')
+      || Number(connected(b.s)) - Number(connected(a.s))
       || a.index - b.index)
     .map(x => x.s);
   $('stat-total').textContent = String(state.sessions.length);

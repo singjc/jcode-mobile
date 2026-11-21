@@ -149,6 +149,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /loadUsage/);
     assert.match(script, /Observed since connection/);
     assert.match(script, /function transcriptNearBottom/);
+    assert.match(script, /function sessionRecency/);
+    assert.match(script, /updated_at_ms/);
+    assert.match(script, /last_active_at_ms/);
     assert.match(script, /history\.pushState/);
     assert.match(script, /window\.addEventListener\('popstate'/);
     assert.doesNotMatch(script, /innerHTML/);
