@@ -121,11 +121,11 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         if (op === 'history' && method === 'GET') return json(res, 200, { messages: await adapter.history(id, 120) });
         if (op === 'stream' && method === 'GET') {
           res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
-          res.write(': connected\n\n');
+          res.write('retry: 2000\n: connected\n\n');
           const safeEmit = (event) => {
             if (!res.writableEnded) {
               const sanitized = { ev: event.ev, session_id: id };
-              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'message']) {
+              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'message', 'call_id', 'output', 'error', 'exit_code']) {
                 if (typeof event[field] === 'string') sanitized[field] = event[field].slice(0, 24_000);
               }
               try {

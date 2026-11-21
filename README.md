@@ -92,7 +92,7 @@ Use `npm test` to run the server/adapter smoke tests; test fixtures use a **mock
 - Connected and Working are separate states. Connected means that a user client is attached. Working means that the daemon reports active work.
 - Session discovery does not attach sessions and does not start a global event stream. A session stream attaches only while that session is open in the mobile UI, then detaches when the stream closes.
 - Activity for sessions that are not open in the mobile UI can be Unknown until the daemon provides a current snapshot.
-- Live tool calls are not yet rendered as detailed cards and no push notifications are implemented.
+- Live tool calls are shown as safe expandable cards. Push notifications are not implemented.
 - The app uses the browser's basic text rendering, not a full markdown/code diff renderer.
 - No secondary public tunnel, external web services, or cloud inference is added.
 - A strong password and private Tailscale access remain important even with localhost-only binding.
@@ -104,6 +104,12 @@ Architecture: Android Chrome → Tailscale Serve HTTPS → localhost Node server
 - https://jcode.sh/sdk
 - https://jcode.sh/docs
 - https://tailscale.com/docs/features/tailscale-serve
+
+## v0.1.3 multi-session observation and Android usability (2026-11-21)
+
+The mobile stream now ignores stale events from an older session view. It gives the browser a two-second SSE retry hint for network changes. Tool output uses text-only expandable cards. A failed mutation is not retried automatically. If the result is unclear, the UI tells the user to check the session before trying again.
+
+The session list has All, Connected, Working, and Review filters. All saved sessions are visible by default. The login form supports password visibility control. Activity observations older than 120 seconds are shown as Unknown.
 
 ## v0.1.2 session presence and Android repair (2026-11-21)
 

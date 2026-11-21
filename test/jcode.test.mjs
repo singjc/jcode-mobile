@@ -49,6 +49,19 @@ test('distinguishes attached user sessions from agent activity, without guessing
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
 
+test('marks expired live observations as unknown', async () => {
+  const adapter = new JcodeAdapter({ connect: async () => ({
+    listSessions: async () => [{ session_id: 'open-1', status: 'idle', user_connected: true }]
+  }) });
+  await adapter.list();
+  adapter.observed.set('open-1', { status: 'approval', at: Date.now() - 120_001 });
+  const [session] = await adapter.listWithActivity();
+  assert.equal(session.live_status, 'unknown');
+  assert.equal(session.activity_state, 'unknown');
+  assert.equal(session.activity_source, 'event');
+  assert.equal(session.live_status_stale, true);
+});
+
 test('discovery is read-only and does not start a global attachment stream', async () => {
   let globalEventsCalled = false;
   let attachCalls = 0;

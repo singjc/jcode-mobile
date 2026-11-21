@@ -3,7 +3,7 @@ export class JcodeAdapter {
   constructor({ connect } = {}) {
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
-      return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.1.0' });
+      return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.1.3' });
     });
     this.client = null;
     this.connecting = null;
@@ -41,8 +41,16 @@ export class JcodeAdapter {
     const sessions = await this.list();
     return sessions.map((s) => {
       const observation = this.observed.get(s.session_id);
-      if (!observation || Date.now() - observation.at > 120_000) return s;
-      return { ...s, live_status: observation.status, live_observed_at: observation.at };
+      if (!observation) return { ...s, activity_state: 'unknown', activity_source: 'none' };
+      const stale = Date.now() - observation.at > 120_000;
+      return {
+        ...s,
+        live_status: stale ? 'unknown' : observation.status,
+        live_observed_at: observation.at,
+        live_status_stale: stale,
+        activity_state: stale ? 'unknown' : observation.status,
+        activity_source: 'event'
+      };
     });
   }
   observe(event) {

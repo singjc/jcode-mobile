@@ -11,7 +11,11 @@ async function fixture() {
   const adapter = {
     list: async () => [{ session_id: 's-1', title: 'OpenMS', status: 'idle', working_dir: '/tmp' }],
     history: async (id) => [{ role: 'user', content: '<script>safe text</script>' }],
-    listen: async (_id, emit) => { emit({ ev: 'text_delta', text: 'Hello' }); return () => called.push(['unlisten']); },
+    listen: async (_id, emit) => {
+      emit({ ev: 'text_delta', text: 'Hello' });
+      emit({ ev: 'tool_exec', call_id: 'call-1', output: 'tool output', secret: 'must not pass' });
+      return () => called.push(['unlisten']);
+    },
     send: async (id, prompt) => called.push(['send', id, prompt]),
     cancel: async (id) => called.push(['cancel', id]),
     decision: async (id, rid, val) => called.push(['decision', id, rid, val]),
@@ -80,7 +84,11 @@ test('stream provides server-sent events and no authentication bypass', async ()
     assert.match(stream.headers.get('content-type'), /text\/event-stream/);
     const reader = stream.body.getReader();
     const first = new TextDecoder().decode((await reader.read()).value);
+    assert.match(first, /retry: 2000/);
     assert.match(first, /connected/);
+    assert.match(first, /call-1/);
+    assert.match(first, /tool output/);
+    assert.doesNotMatch(first, /must not pass/);
     controller.abort();
   } finally { await app.close(); }
 });
@@ -93,6 +101,10 @@ test('serves fixed static files without directory traversal', async () => {
     const html = await page.text();
     assert.match(html, /JCode Mobile/);
     assert.match(html, /toggle-password/);
+    assert.match(html, /data-filter="all"/);
+    assert.match(html, /data-filter="connected"/);
+    assert.match(html, /data-filter="running"/);
+    assert.match(html, /data-filter="approval"/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }

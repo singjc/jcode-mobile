@@ -52,10 +52,16 @@
       </section>
       <div class="section-head"><h2>Sessions</h2><button id="new-session" title="New session" aria-label="Create a new session" class="plus-btn">+</button></div>
       <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Filter projects and sessions" aria-label="Filter sessions"></label>
-      <label class="connected-filter"><input id="connected-only" type="checkbox"> Show connected sessions only</label>
+      <div class="filter-heading"><span>Show</span><span id="filter-summary" class="muted">All saved sessions</span></div>
+      <div id="session-filters" class="session-filters" role="group" aria-label="Filter sessions">
+        <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="filter-btn" data-filter="connected" aria-pressed="false">Connected</button>
+        <button type="button" class="filter-btn" data-filter="running" aria-pressed="false">Working</button>
+        <button type="button" class="filter-btn" data-filter="approval" aria-pressed="false">Review</button>
+      </div>
       <p id="presence-note" class="presence-note" aria-live="polite"></p>
       <nav id="session-list" class="session-list" aria-label="Sessions"></nav>
-      <div class="side-footer"><span>Local-only bridge</span><span>v0.1.2</span></div>
+      <div class="side-footer"><span>Local-only bridge</span><span>v0.1.3</span></div>
     </aside>
     <main class="main-view" id="main-view">
       <header class="chat-header">

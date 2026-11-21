@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
-const state = { sessions: [], active: null, eventSource: null, live: null, knownPermissions: new Set() };
+const state = { sessions: [], active: null, eventSource: null, live: null, knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0 };
 let toastTimer;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 async function request(route, options = {}) {
@@ -14,7 +14,9 @@ async function request(route, options = {}) {
   try { data = await response.json(); } catch { throw new Error('Unexpected server response'); }
   if (!response.ok) {
     if (response.status === 401) { login.classList.remove('hidden'); app.classList.add('hidden'); }
-    throw new Error(data.error || `Request failed (${response.status})`);
+    const error = new Error(data.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -37,9 +39,9 @@ function showApp() { login.classList.add('hidden'); app.classList.remove('hidden
 function renderSessions() {
   const q = $('search').value.toLowerCase();
   const list = $('session-list'); list.replaceChildren();
-  const onlyConnected = $('connected-only').checked;
+  const mode = state.filter;
   const sessions = state.sessions
-    .filter(s => (!onlyConnected || connected(s)) && `${label(s)} ${s.working_dir || ''} ${s.session_id}`.toLowerCase().includes(q))
+    .filter(s => (mode === 'all' || (mode === 'connected' && connected(s)) || status(s) === mode) && `${label(s)} ${s.working_dir || ''} ${s.session_id}`.toLowerCase().includes(q))
     .map((s, index) => ({ s, index }))
     .sort((a, b) => Number(connected(b.s)) - Number(connected(a.s))
       || Number(status(b.s) === 'approval') - Number(status(a.s) === 'approval')
@@ -50,11 +52,16 @@ function renderSessions() {
   $('stat-connected').textContent = presenceSupported() ? String(state.sessions.filter(connected).length) : '—';
   $('stat-running').textContent = String(state.sessions.filter(s => status(s) === 'running').length);
   $('stat-other').textContent = String(state.sessions.filter(s => status(s) === 'approval').length);
+  $('filter-summary').textContent = ({ all: 'All saved sessions', connected: 'Sessions with a user attached', running: 'Sessions currently working', approval: 'Sessions needing review' })[mode];
+  document.querySelectorAll('.filter-btn').forEach(button => {
+    const active = button.dataset.filter === mode;
+    button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
+  });
   $('presence-note').textContent = presenceSupported()
-    ? 'Connected sessions appear first. Connected means a user client is attached, not necessarily that JCode is generating output.'
+    ? 'Saved sessions stay visible in All. Connected means a user client is attached, not necessarily that JCode is generating output.'
     : 'Your JCode bridge does not report user connection presence. Connected sessions cannot yet be identified.';
   if (!sessions.length) {
-    list.append(el('p','placeholder',onlyConnected ? 'No connected sessions reported. Try All sessions, or check whether your JCode build reports user_connected.' : 'No matching sessions.'));
+    list.append(el('p','placeholder',mode === 'connected' ? 'No connected sessions reported. Try All, or check whether your JCode build reports user_connected.' : mode === 'running' ? 'No sessions are working right now.' : mode === 'approval' ? 'No sessions need review right now.' : 'No matching sessions.'));
     return;
   }
   for (const s of sessions) {
@@ -67,8 +74,9 @@ function renderSessions() {
     button.append(details);
     const right = el('div', 'session-time');
     if (connected(s)) right.append(el('span','connected-label','● Connected'));
-    right.append(el('span', '', statusView(status(s))));
-    right.append(el('i', 'state-dot ' + (status(s) === 'idle' ? '' : status(s)))); button.append(right);
+    const stateName = status(s);
+    const badge = el('span', 'state-badge ' + stateName, statusView(stateName));
+    right.append(badge); button.append(right);
     button.addEventListener('click', () => openSession(s.session_id)); list.append(button);
   }
 }
@@ -107,7 +115,7 @@ async function loadHistory() {
   try {
     const { messages } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
     if (state.active !== id) return;
-    const transcript = $('transcript'); transcript.replaceChildren(); state.live = null;
+    const transcript = $('transcript'); transcript.replaceChildren(); state.live = null; state.toolCards.clear();
     if (!messages.length) transcript.append(el('div', 'empty-state', 'This session has no messages yet. Send a prompt to begin.'));
     for (const m of messages) bubble(m.role, m.content || '');
   } catch (error) { if (state.active === id) toast(error.message); }
@@ -134,26 +142,52 @@ function updateLiveText(text) {
   const body = state.live.querySelector('.bubble'); body.textContent += text;
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
+function updateTool(event, id) {
+  const key = event.call_id || `${id}:${event.tool_name || event.name || 'tool'}`;
+  let card = state.toolCards.get(key);
+  if (!card) {
+    const details = el('details', 'tool-live');
+    const summary = el('summary', '', `Tool: ${event.tool_name || event.name || 'JCode'}`);
+    const body = el('div', 'bubble', 'Waiting for tool output…');
+    details.append(summary, body);
+    $('transcript').append(details);
+    card = { details, body };
+    state.toolCards.set(key, card);
+  }
+  const parts = [];
+  for (const field of ['output', 'error', 'description', 'message']) {
+    if (typeof event[field] === 'string' && event[field]) parts.push(event[field]);
+  }
+  if (parts.length) card.body.textContent = parts.join('\n');
+  if (event.ev === 'tool_done' || event.status === 'completed' || event.status === 'failed') {
+    card.details.open = false;
+    card.details.querySelector('summary').textContent = `Tool: ${event.tool_name || event.name || 'JCode'}${event.status === 'failed' ? ' · Failed' : ''}`;
+  }
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+}
 function connectStream(id) {
   state.eventSource?.close();
+  const generation = ++state.streamGeneration;
   const source = new EventSource(`/api/sessions/${encodeURIComponent(id)}/stream`);
   state.eventSource = source;
+  const current = () => state.active === id && state.eventSource === source && state.streamGeneration === generation;
   source.addEventListener('message', (message) => {
-    if (state.active !== id) return;
+    if (!current()) return;
     let event; try { event = JSON.parse(message.data); } catch { return; }
     if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
     else if (event.ev === 'permission_request') addApproval(event, id);
     else if (event.ev === 'turn_done') { state.live = null; loadHistory(); refreshSessions(true); }
-    else if (event.ev === 'tool_start') { /* transcript is persisted and refreshed at turn_done */ }
+    else if (['tool_start', 'tool_exec', 'tool_done'].includes(event.ev)) updateTool(event, id);
     else if (event.ev === 'stream_error') toast(event.message || 'Session stream disconnected');
     else if (event.ev === 'session_status') refreshSessions(true);
   });
-  source.addEventListener('error', () => { if (state.active === id) connection(false, 'Reconnecting…'); });
-  source.addEventListener('open', () => { if (state.active === id) connection(true, 'Connected to JCode'); });
+  source.addEventListener('error', () => { if (current()) connection(false, 'Reconnecting…'); });
+  source.addEventListener('open', () => { if (current()) connection(true, 'Connected to JCode'); });
 }
 async function openSession(id) {
   state.active = id;
   state.live = null;
+  state.toolCards.clear();
   clearApprovals();
   app.classList.add('in-chat');
   $('composer').classList.remove('disabled-composer');
@@ -165,6 +199,7 @@ async function openSession(id) {
 function back() {
   app.classList.remove('in-chat');
   if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
+  state.streamGeneration++;
   state.active = null;
   renderSessions();
 }
@@ -175,7 +210,10 @@ async function submit() {
   $('prompt').value = ''; resizePrompt();
   bubble('user', message); $('send').disabled = true;
   try { await post(`/api/sessions/${encodeURIComponent(id)}/send`, { prompt: message }); }
-  catch (error) { toast(error.message); if (state.active === id) $('prompt').value = message; }
+  catch (error) {
+    toast(error.status >= 500 ? 'Send result unknown. Check the session before trying again.' : error.message);
+    if (state.active === id) $('prompt').value = message;
+  }
   finally { $('send').disabled = false; }
 }
 function resizePrompt() { const textarea = $('prompt'); textarea.style.height = 'auto'; textarea.style.height = Math.min(textarea.scrollHeight, 180) + 'px'; }
@@ -197,7 +235,7 @@ $('prompt').addEventListener('keydown', (event) => { if (event.key === 'Enter' &
 $('back').addEventListener('click', back);
 $('refresh').addEventListener('click', () => refreshSessions());
 $('search').addEventListener('input', renderSessions);
-$('connected-only').addEventListener('change', renderSessions);
+document.querySelectorAll('.filter-btn').forEach(button => button.addEventListener('click', () => { state.filter = button.dataset.filter; renderSessions(); }));
 $('stop').addEventListener('click', async () => {
   if (!state.active || !confirm('Stop the current JCode turn?')) return;
   try { await post(`/api/sessions/${encodeURIComponent(state.active)}/cancel`); toast('Stop request sent'); }
@@ -217,7 +255,7 @@ $('new-form').addEventListener('submit', async (event) => {
   try { const { session } = await post('/api/sessions', { path: $('new-path').value.trim() }); $('new-dialog').close(); await refreshSessions(); await openSession(session.session_id); }
   catch (error) { toast(error.message); }
 });
-$('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.active = null; showLogin(); });
+$('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.streamGeneration++; state.active = null; showLogin(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) loadHistory(); } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) refreshSessions(true); }, 20_000);
 (async () => {
