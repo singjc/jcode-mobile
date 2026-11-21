@@ -1,4 +1,4 @@
-# JCode Mobile - local Android-friendly dashboard (v0.1.4)
+# JCode Mobile - local Android-friendly dashboard (v0.1.5)
 
 A **private, mobile-first web client** for the JCode agent on a Linux laptop/workstation. This app attaches to **your existing JCode daemon and its sessions** via the official `@1jehuang/jcode-sdk` API; it does not start a separate agent, move code, or upload transcripts to a service.
 
@@ -42,6 +42,14 @@ From the project directory, start both required local services with one command:
 ```bash
 npm install
 npm run up
+```
+
+The same launcher is available as a direct command. Expose it once from the project directory with `npm link`, then use:
+
+```bash
+jcode-mobile service start
+jcode-mobile service status
+jcode-mobile service stop
 ```
 
 The command returns after it starts `jcode api-bridge` and JCode Mobile in the background. It does not start a second JCode agent. If either service is already running, the launcher detects it and leaves it alone. The launcher records only its own process IDs in an ignored runtime directory.
@@ -110,6 +118,10 @@ Architecture: Android Chrome → Tailscale Serve HTTPS → localhost Node server
 - https://jcode.sh/sdk
 - https://jcode.sh/docs
 - https://tailscale.com/docs/features/tailscale-serve
+
+## v0.1.5 direct service command (2026-11-21)
+
+The project provides the `jcode-mobile service start|stop|status|restart` command. It uses the same safe background launcher as the npm commands.
 
 ## v0.1.4 one-command background startup (2026-11-21)
 

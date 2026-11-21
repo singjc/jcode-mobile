@@ -86,3 +86,19 @@ test('launcher does not replace or stop an external bridge', async () => {
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test('direct CLI maps service status to the background launcher', async () => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-cli-'));
+  const env = {
+    ...process.env,
+    JCODE_MOBILE_STATE_DIR: path.join(temp, 'state'),
+    JCODE_MOBILE_EXTERNAL_SCAN: 'none'
+  };
+  try {
+    const result = await run(process.execPath, ['bin/jcode-mobile.mjs', 'service', 'status'], { cwd: root, env });
+    assert.match(result.stdout, /bridge=NOT_RUNNING/);
+    assert.match(result.stdout, /mobile=NOT_RUNNING/);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});

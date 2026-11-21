@@ -1,8 +1,9 @@
 {
   "name": "jcode-mobile-local",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
+  "bin": { "jcode-mobile": "bin/jcode-mobile.mjs" },
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/server.mjs",
