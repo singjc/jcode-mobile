@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
-const state = { sessions: [], active: null, eventSource: null, live: null, knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0 };
+const state = { sessions: [], active: null, eventSource: null, live: null, knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done' };
 let toastTimer;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 async function request(route, options = {}) {
@@ -32,7 +32,24 @@ function status(s) {
 function connected(s) { return s?.user_connected === true; }
 function presenceSupported() { return state.sessions.some(s => Object.hasOwn(s, 'user_connected')); }
 function el(tag, cls, text) { const v = document.createElement(tag); if (cls) v.className = cls; if (text !== undefined) v.textContent = text; return v; }
-function statusView(value) { return value === 'running' ? 'Working' : value === 'approval' ? 'Review' : value === 'idle' ? 'Idle' : 'Unknown'; }
+function statusView(value) { return value === 'running' ? 'Working' : value === 'approval' ? 'Review' : value === 'idle' ? 'Done' : value === 'unknown' ? 'Unknown' : 'Done'; }
+function activityView(value) { return value === 'thinking' ? 'Thinking' : value === 'working' ? 'Working' : value === 'tool' ? 'Tool' : value === 'review' ? 'Review' : value === 'reconnecting' ? 'Reconnecting' : 'Done'; }
+function setActivity(value) {
+  state.activity = value;
+  const view = activityView(value);
+  const pill = $('session-status');
+  if (pill) {
+    pill.className = `status-pill activity-${value}`;
+    pill.textContent = view;
+    pill.setAttribute('aria-label', `Assistant status: ${view}`);
+  }
+  const banner = $('activity-banner');
+  if (banner) {
+    banner.className = `activity-banner activity-${value}${value === 'done' ? ' hidden' : ''}`;
+    $('activity-text').textContent = view;
+    $('activity-detail').textContent = value === 'thinking' ? 'JCode is thinking about your request' : value === 'working' ? 'JCode is writing a response' : value === 'tool' ? 'JCode is using a tool' : value === 'review' ? 'JCode needs your review' : value === 'reconnecting' ? 'Reconnecting to JCode' : 'Waiting for a prompt';
+  }
+}
 function connection(good, text) { $('connection-text').textContent = text; $('connection-dot').className = 'dot ' + (good ? 'dot-good' : 'dot-bad'); }
 function showLogin() { login.classList.remove('hidden'); app.classList.add('hidden'); }
 function showApp() { login.classList.add('hidden'); app.classList.remove('hidden'); }
@@ -94,6 +111,7 @@ function renderTitle() {
   $('session-path').textContent = s?.working_dir || state.active || 'No project directory';
   const st = status(s); $('session-status').className = 'status-pill ' + (st === 'idle' ? '' : st);
   $('session-status').textContent = (connected(s) ? 'Connected · ' : '') + statusView(st);
+  if (state.activity && state.activity !== 'done') setActivity(state.activity);
 }
 function bubble(role, content, live = false) {
   const item = el('article', 'message ' + (role === 'user' ? 'user' : role === 'tool' ? 'tool' : 'assistant'));
@@ -116,8 +134,13 @@ async function loadHistory() {
     const { messages } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
     if (state.active !== id) return;
     const transcript = $('transcript'); transcript.replaceChildren(); state.live = null; state.toolCards.clear();
-    if (!messages.length) transcript.append(el('div', 'empty-state', 'This session has no messages yet. Send a prompt to begin.'));
+    if (!messages.length) {
+      const empty = el('div', 'empty-state');
+      empty.append(el('div', 'empty-icon', '✦'), el('h2', '', 'Start a new conversation'), el('p', '', 'Ask JCode to inspect, explain, or change something in this project.'), el('span', 'empty-tip', 'Enter to send · Shift+Enter for a new line'));
+      transcript.append(empty);
+    }
     for (const m of messages) bubble(m.role, m.content || '');
+    if (state.activity === 'thinking') setActivity('done');
   } catch (error) { if (state.active === id) toast(error.message); }
 }
 function clearApprovals() { $('approvals').replaceChildren(); state.knownPermissions.clear(); }
@@ -138,11 +161,13 @@ function addApproval(event, id) {
   actions.append(deny, allow); box.append(actions); $('approvals').append(box);
 }
 function updateLiveText(text) {
+  setActivity('working');
   if (!state.live) state.live = bubble('assistant', '', true);
   const body = state.live.querySelector('.bubble'); body.textContent += text;
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
 function updateTool(event, id) {
+  setActivity('tool');
   const key = event.call_id || `${id}:${event.tool_name || event.name || 'tool'}`;
   let card = state.toolCards.get(key);
   if (!card) {
@@ -161,7 +186,8 @@ function updateTool(event, id) {
   if (parts.length) card.body.textContent = parts.join('\n');
   if (event.ev === 'tool_done' || event.status === 'completed' || event.status === 'failed') {
     card.details.open = false;
-    card.details.querySelector('summary').textContent = `Tool: ${event.tool_name || event.name || 'JCode'}${event.status === 'failed' ? ' · Failed' : ''}`;
+    card.details.querySelector('summary').textContent = `Tool: ${event.tool_name || event.name || 'JCode'}${event.status === 'failed' ? ' · Failed' : ' · Done'}`;
+    setActivity(event.status === 'failed' ? 'review' : 'working');
   }
   $('transcript').scrollTop = $('transcript').scrollHeight;
 }
@@ -174,25 +200,34 @@ function connectStream(id) {
   source.addEventListener('message', (message) => {
     if (!current()) return;
     let event; try { event = JSON.parse(message.data); } catch { return; }
-    if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
-    else if (event.ev === 'permission_request') addApproval(event, id);
-    else if (event.ev === 'turn_done') { state.live = null; loadHistory(); refreshSessions(true); }
+    if (['reasoning_delta', 'message_accepted', 'background_progress'].includes(event.ev)) {
+      setActivity(event.ev === 'reasoning_delta' ? 'thinking' : 'working');
+    }
+    else if (event.ev === 'tool_input_delta') { setActivity('tool'); updateTool(event, id); }
+    else if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
+    else if (event.ev === 'permission_request') { setActivity('review'); addApproval(event, id); }
+    else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); refreshSessions(true); }
     else if (['tool_start', 'tool_exec', 'tool_done'].includes(event.ev)) updateTool(event, id);
-    else if (event.ev === 'stream_error') toast(event.message || 'Session stream disconnected');
-    else if (event.ev === 'session_status') refreshSessions(true);
+    else if (event.ev === 'stream_error') { setActivity('reconnecting'); toast(event.message || 'Session stream disconnected'); }
+    else if (event.ev === 'session_status') {
+      const next = status({ live_status: event.status });
+      setActivity(next === 'approval' ? 'review' : next === 'running' ? 'working' : 'done');
+      refreshSessions(true);
+    }
   });
-  source.addEventListener('error', () => { if (current()) connection(false, 'Reconnecting…'); });
-  source.addEventListener('open', () => { if (current()) connection(true, 'Connected to JCode'); });
+  source.addEventListener('error', () => { if (current()) { setActivity('reconnecting'); connection(false, 'Reconnecting…'); } });
+  source.addEventListener('open', () => { if (current()) { if (state.activity === 'reconnecting') setActivity('done'); connection(true, 'Connected to JCode'); } });
 }
 async function openSession(id) {
   state.active = id;
+  setActivity('thinking');
   state.live = null;
   state.toolCards.clear();
   clearApprovals();
   app.classList.add('in-chat');
   $('composer').classList.remove('disabled-composer');
   for (const name of ['prompt','send','stop','rename']) $(name).disabled = false;
-  $('transcript').replaceChildren(el('div','empty-state','Loading conversation…'));
+  const loading = el('div', 'empty-state loading-state'); loading.append(el('div', 'loading-orb'), el('h2', '', 'Loading conversation…'), el('p', '', 'Reconnecting to this session')); $('transcript').replaceChildren(loading);
   renderTitle(); renderSessions(); connectStream(id); await loadHistory();
   sessionStorage.setItem('jcode-mobile-session', id);
 }
@@ -208,7 +243,7 @@ async function submit() {
   const message = $('prompt').value.trim(); if (!message) return;
   const id = state.active;
   $('prompt').value = ''; resizePrompt();
-  bubble('user', message); $('send').disabled = true;
+  bubble('user', message); setActivity('thinking'); $('send').disabled = true;
   try { await post(`/api/sessions/${encodeURIComponent(id)}/send`, { prompt: message }); }
   catch (error) {
     toast(error.status >= 500 ? 'Send result unknown. Check the session before trying again.' : error.message);
@@ -238,7 +273,7 @@ $('search').addEventListener('input', renderSessions);
 document.querySelectorAll('.filter-btn').forEach(button => button.addEventListener('click', () => { state.filter = button.dataset.filter; renderSessions(); }));
 $('stop').addEventListener('click', async () => {
   if (!state.active || !confirm('Stop the current JCode turn?')) return;
-  try { await post(`/api/sessions/${encodeURIComponent(state.active)}/cancel`); toast('Stop request sent'); }
+  try { await post(`/api/sessions/${encodeURIComponent(state.active)}/cancel`); setActivity('done'); toast('Stop request sent'); }
   catch (error) { toast(error.message); }
 });
 $('rename').addEventListener('click', async () => {

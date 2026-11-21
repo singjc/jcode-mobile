@@ -1,4 +1,4 @@
-# JCode Mobile - local Android-friendly dashboard (v0.1.5)
+# JCode Mobile - local Android-friendly dashboard (v0.1.6)
 
 A **private, mobile-first web client** for the JCode agent on a Linux laptop/workstation. This app attaches to **your existing JCode daemon and its sessions** via the official `@1jehuang/jcode-sdk` API; it does not start a separate agent, move code, or upload transcripts to a service.
 
@@ -118,6 +118,10 @@ Architecture: Android Chrome → Tailscale Serve HTTPS → localhost Node server
 - https://jcode.sh/sdk
 - https://jcode.sh/docs
 - https://tailscale.com/docs/features/tailscale-serve
+
+## v0.1.6 chat UI and activity states (2026-11-21)
+
+The mobile conversation view now uses a cleaner assistant and user message layout, a focused composer, richer empty and loading states, and responsive Android spacing. The active session shows Thinking, Working, Tool, Review, Done, and Reconnecting states from JCode events. Reasoning and progress events update the state indicator without adding internal text to the transcript.
 
 ## v0.1.5 direct service command (2026-11-21)
 

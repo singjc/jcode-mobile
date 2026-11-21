@@ -61,7 +61,7 @@
       </div>
       <p id="presence-note" class="presence-note" aria-live="polite"></p>
       <nav id="session-list" class="session-list" aria-label="Sessions"></nav>
-      <div class="side-footer"><span>Local-only bridge</span><span>v0.1.5</span></div>
+      <div class="side-footer"><span>Local-only bridge</span><span>v0.1.6</span></div>
     </aside>
     <main class="main-view" id="main-view">
       <header class="chat-header">
@@ -70,8 +70,9 @@
         <span class="status-pill" id="session-status">Unknown</span>
         <button class="icon-btn" id="rename" title="Rename session" aria-label="Rename session" disabled>✎</button>
       </header>
+      <div id="activity-banner" class="activity-banner hidden" role="status" aria-live="polite"><span class="activity-dot" aria-hidden="true"></span><strong id="activity-text">Done</strong><span id="activity-detail">Waiting for a prompt</span></div>
       <div class="transcript" id="transcript" aria-live="polite">
-        <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p></div>
+        <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p><span class="empty-tip">Your conversation will appear here</span></div>
       </div>
       <div id="approvals" class="approval-area" aria-live="assertive"></div>
       <form id="composer" class="composer disabled-composer">

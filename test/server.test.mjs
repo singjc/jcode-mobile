@@ -105,6 +105,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /data-filter="connected"/);
     assert.match(html, /data-filter="running"/);
     assert.match(html, /data-filter="approval"/);
+    assert.match(html, /activity-banner/);
+    assert.match(html, /activity-text/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }
