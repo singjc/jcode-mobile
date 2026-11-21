@@ -236,6 +236,7 @@ function renderMarkdown(target, markdown) {
     }
     if (lines[index + 1] && line.includes('|') && isTableSeparator(lines[index + 1])) {
       flushParagraph();
+      const tableWrap = el('div', 'markdown-table-wrap');
       const table = el('table', 'markdown-table');
       const head = el('thead');
       const headRow = el('tr');
@@ -251,7 +252,7 @@ function renderMarkdown(target, markdown) {
         }
         body.append(row); index++;
       }
-      table.append(body); target.append(table); index--; continue;
+      table.append(body); tableWrap.append(table); target.append(tableWrap); index--; continue;
     }
     const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (heading) { flushParagraph(); const block = el(`h${heading[1].length}`); appendInline(block, heading[2]); target.append(block); continue; }
