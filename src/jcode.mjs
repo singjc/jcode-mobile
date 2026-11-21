@@ -3,12 +3,15 @@ export class JcodeAdapter {
   constructor({ connect } = {}) {
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
-      return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.1.3' });
+      return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.1.7' });
     });
     this.client = null;
     this.connecting = null;
     this.watching = new Map();
     this.observed = new Map();
+    this.globalWatcher = null;
+    this.globalUnsupported = false;
+    this.presenceBaseline = new Map();
   }
   async getClient() {
     if (this.client) return this.client;
@@ -39,12 +42,24 @@ export class JcodeAdapter {
   list() { return this.call('listSessions', { limit: 300 }); }
   async listWithActivity() {
     const sessions = await this.list();
+    const presenceSupported = sessions.some((s) => Object.hasOwn(s, 'user_connected'));
+    if (presenceSupported) {
+      for (const session of sessions) {
+        if (!this.presenceBaseline.has(session.session_id)) {
+          this.presenceBaseline.set(session.session_id, session.user_connected === true);
+        }
+      }
+    }
+    await this.ensureGlobalWatcher();
     return sessions.map((s) => {
-      const observation = this.observed.get(s.session_id);
-      if (!observation) return { ...s, activity_state: 'unknown', activity_source: 'none' };
+      const normalized = presenceSupported && this.globalWatcher && this.presenceBaseline.has(s.session_id)
+        ? { ...s, user_connected: this.presenceBaseline.get(s.session_id) }
+        : s;
+      const observation = this.observed.get(normalized.session_id);
+      if (!observation) return { ...normalized, activity_state: 'unknown', activity_source: 'none' };
       const stale = Date.now() - observation.at > 120_000;
       return {
-        ...s,
+        ...normalized,
         live_status: stale ? 'unknown' : observation.status,
         live_observed_at: observation.at,
         live_status_stale: stale,
@@ -52,6 +67,34 @@ export class JcodeAdapter {
         activity_source: 'event'
       };
     });
+  }
+  async ensureGlobalWatcher() {
+    if (this.globalWatcher || this.globalUnsupported) return;
+    let client;
+    try { client = await this.getClient(); }
+    catch { return; }
+    if (typeof client.globalEvents !== 'function') {
+      this.globalUnsupported = true;
+      return;
+    }
+    let stream;
+    try {
+      stream = client.globalEvents({ discoveryIntervalMs: 1_000, maxBufferedEvents: 2_000 });
+    } catch {
+      this.globalUnsupported = true;
+      return;
+    }
+    const watcher = { stream, task: null };
+    this.globalWatcher = watcher;
+    watcher.task = (async () => {
+      try {
+        for await (const event of stream) this.observe(event);
+      } catch {
+        // Discovery remains usable when this optional activity stream is unavailable.
+      } finally {
+        if (this.globalWatcher === watcher) this.globalWatcher = null;
+      }
+    })();
   }
   observe(event) {
     if (typeof event?.session_id !== 'string' || !event.session_id) return;
@@ -147,6 +190,12 @@ export class JcodeAdapter {
     return state.stopping;
   }
   async close() {
+    if (this.globalWatcher) {
+      const watcher = this.globalWatcher;
+      this.globalWatcher = null;
+      await watcher.stream.return?.();
+      await watcher.task?.catch(() => {});
+    }
     await Promise.all([...this.watching].map(([id, state]) => this.stopWatcher(id, state)));
     await this.client?.close?.();
     this.client = null;

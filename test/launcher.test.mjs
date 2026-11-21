@@ -24,6 +24,7 @@ test('background launcher starts, reports, and stops only its services', async (
     JCODE_MOBILE_STATE_DIR: stateDir,
     JCODE_MOBILE_PORT: '0',
     JCODE_MOBILE_EXTERNAL_SCAN: 'none',
+    JCODE_MOBILE_WAIT_FOR_BRIDGE: '0',
     XDG_CONFIG_HOME: path.join(temp, 'config')
   };
   await writeFile(fakeJcode, '#!/bin/sh\nsleep 30\n');
@@ -63,6 +64,7 @@ test('launcher does not replace or stop an external bridge', async () => {
     JCODE_MOBILE_STATE_DIR: stateDir,
     JCODE_MOBILE_PORT: '0',
     JCODE_MOBILE_EXTERNAL_SCAN: 'bridge',
+    JCODE_MOBILE_WAIT_FOR_BRIDGE: '0',
     XDG_CONFIG_HOME: path.join(temp, 'config')
   };
   await writeFile(fakeJcode, '#!/bin/sh\nsleep 30\n');

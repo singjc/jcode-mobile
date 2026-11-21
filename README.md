@@ -1,4 +1,4 @@
-# JCode Mobile - local Android-friendly dashboard (v0.1.6)
+# JCode Mobile - local Android-friendly dashboard (v0.1.7)
 
 A **private, mobile-first web client** for the JCode agent on a Linux laptop/workstation. This app attaches to **your existing JCode daemon and its sessions** via the official `@1jehuang/jcode-sdk` API; it does not start a separate agent, move code, or upload transcripts to a service.
 
@@ -104,8 +104,8 @@ Use `npm test` to run the server/adapter smoke tests; test fixtures use a **mock
 - v0.1.0 shows a bounded recent transcript (last 120 messages). Full-history paging is future work.
 - Streaming begins for the **session you open**. If an approval arrived while the phone was offline, it might not be replayed; check the desktop JCode client for pending decisions.
 - Connected and Working are separate states. Connected means that a user client is attached. Working means that the daemon reports active work.
-- Session discovery does not attach sessions and does not start a global event stream. A session stream attaches only while that session is open in the mobile UI, then detaches when the stream closes.
-- Activity for sessions that are not open in the mobile UI can be Unknown until the daemon provides a current snapshot.
+- Session discovery stays read-only when the installed SDK lacks global activity support. When supported, the adapter starts one bounded global event observer so Working and Review filters include sessions that are not open in the mobile UI.
+- Activity can remain Unknown until the observer receives a current event. Connected presence is measured separately and was checked against the installed SDK behavior.
 - Live tool calls are shown as safe expandable cards. Push notifications are not implemented.
 - The app uses the browser's basic text rendering, not a full markdown/code diff renderer.
 - No secondary public tunnel, external web services, or cloud inference is added.
@@ -122,6 +122,10 @@ Architecture: Android Chrome → Tailscale Serve HTTPS → localhost Node server
 ## v0.1.6 chat UI and activity states (2026-11-21)
 
 The mobile conversation view now uses a cleaner assistant and user message layout, a focused composer, richer empty and loading states, and responsive Android spacing. The active session shows Thinking, Working, Tool, Review, Done, and Reconnecting states from JCode events. Reasoning and progress events update the state indicator without adding internal text to the transcript.
+
+## v0.1.7 activity filters and startup reliability (2026-11-21)
+
+Working and Review filters now receive activity events across saved sessions through one optional global observer. The launcher waits for the bridge handshake before starting the mobile server, preventing a startup race that could leave the dashboard showing the workstation bridge as unavailable.
 
 ## v0.1.5 direct service command (2026-11-21)
 

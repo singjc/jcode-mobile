@@ -49,6 +49,37 @@ test('distinguishes attached user sessions from agent activity, without guessing
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
 
+test('observes activity for sessions that are not open in the mobile UI', async () => {
+  const sessions = [
+    { session_id: 'desktop-1', status: 'idle', user_connected: true },
+    { session_id: 'saved-1', status: 'idle', user_connected: false }
+  ];
+  let push;
+  let stopped = false;
+  let globalAttached = false;
+  const stream = {
+    next() { return stopped ? Promise.resolve({ done: true }) : new Promise((resolve) => { push = resolve; }); },
+    return() { stopped = true; push?.({ done: true }); return Promise.resolve({ done: true }); },
+    [Symbol.asyncIterator]() { return this; }
+  };
+  let globalCalls = 0;
+  const adapter = new JcodeAdapter({ connect: async () => ({
+    listSessions: async () => sessions.map((session) => ({ ...session, user_connected: globalAttached ? true : session.user_connected })),
+    globalEvents: () => { globalCalls++; globalAttached = true; return stream; }
+  }) });
+
+  await adapter.listWithActivity();
+  assert.equal(globalCalls, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  push({ done: false, value: { ev: 'session_status', session_id: 'saved-1', status: 'running' } });
+  await new Promise((resolve) => setImmediate(resolve));
+  const discovered = await adapter.listWithActivity();
+  assert.equal(discovered.find((s) => s.session_id === 'saved-1').live_status, 'running');
+  assert.equal(discovered.find((s) => s.session_id === 'saved-1').user_connected, false);
+  assert.equal(discovered.find((s) => s.session_id === 'desktop-1').user_connected, true);
+  await adapter.close();
+});
+
 test('marks expired live observations as unknown', async () => {
   const adapter = new JcodeAdapter({ connect: async () => ({
     listSessions: async () => [{ session_id: 'open-1', status: 'idle', user_connected: true }]
@@ -62,8 +93,7 @@ test('marks expired live observations as unknown', async () => {
   assert.equal(session.live_status_stale, true);
 });
 
-test('discovery is read-only and does not start a global attachment stream', async () => {
-  let globalEventsCalled = false;
+test('discovery is read-only and does not attach sessions without activity support', async () => {
   let attachCalls = 0;
   const sessions = [
     { session_id: 'desktop-1', status: 'idle', user_connected: true },
@@ -72,13 +102,11 @@ test('discovery is read-only and does not start a global attachment stream', asy
   ];
   const adapter = new JcodeAdapter({ connect: async () => ({
     listSessions: async () => sessions,
-    globalEvents: () => { globalEventsCalled = true; throw new Error('global stream must not start during discovery'); },
     attachSession: async () => { attachCalls++; }
   }) });
 
   const discovered = await adapter.listWithActivity();
   assert.deepEqual(discovered.map((s) => s.user_connected), [true, true, false]);
-  assert.equal(globalEventsCalled, false);
   assert.equal(attachCalls, 0);
 });
 

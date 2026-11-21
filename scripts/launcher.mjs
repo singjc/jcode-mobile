@@ -10,6 +10,7 @@ const stateDir = path.resolve(process.env.JCODE_MOBILE_STATE_DIR || path.join(RO
 const logsDir = path.join(stateDir, 'logs');
 const stateFile = path.join(stateDir, 'processes.json');
 const lockDir = path.join(stateDir, '.launcher-lock');
+const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const SERVICE_DEFINITIONS = {
   bridge: {
@@ -184,10 +185,31 @@ async function startService(name, service, state) {
   return entry;
 }
 
+async function waitForBridge() {
+  if (process.env.JCODE_MOBILE_WAIT_FOR_BRIDGE === '0') return;
+  const { JcodeClient } = await import('@1jehuang/jcode-sdk');
+  const timeout = Number(process.env.JCODE_MOBILE_BRIDGE_TIMEOUT_MS || 10_000);
+  const deadline = Date.now() + (Number.isFinite(timeout) && timeout > 0 ? timeout : 10_000);
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const client = await JcodeClient.connect({ clientName: 'jcode-mobile-launcher/0.1.7', requestTimeoutMs: 1_000 });
+      await client.close();
+      return;
+    } catch (error) {
+      lastError = error;
+      await delay(200);
+    }
+  }
+  throw new Error(`JCode bridge did not become ready${lastError?.message ? `: ${lastError.message}` : ''}`);
+}
+
 async function up() {
   await withLock(async () => {
     const state = await readState();
     await startService('bridge', SERVICE_DEFINITIONS.bridge, state);
+    await writeState(state);
+    await waitForBridge();
     await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
     await writeState(state);
   });
