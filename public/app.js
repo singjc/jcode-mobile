@@ -204,6 +204,15 @@ function appendInline(parent, text) {
   }
   if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
 }
+function splitTableRow(line) {
+  let value = String(line).trim();
+  if (value.startsWith('|')) value = value.slice(1);
+  if (value.endsWith('|') && !value.endsWith('\\|')) value = value.slice(0, -1);
+  return value.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
+}
+function isTableSeparator(line) {
+  return /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+}
 function renderMarkdown(target, markdown) {
   target.replaceChildren();
   const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
@@ -224,6 +233,25 @@ function renderMarkdown(target, markdown) {
       while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) code.push(lines[index++]);
       const pre = el('pre', 'markdown-code'); pre.append(el('code', '', code.join('\n'))); target.append(pre);
       continue;
+    }
+    if (lines[index + 1] && line.includes('|') && isTableSeparator(lines[index + 1])) {
+      flushParagraph();
+      const table = el('table', 'markdown-table');
+      const head = el('thead');
+      const headRow = el('tr');
+      for (const cell of splitTableRow(line)) { const th = el('th'); appendInline(th, cell); headRow.append(th); }
+      head.append(headRow); table.append(head);
+      const body = el('tbody');
+      index += 2;
+      while (index < lines.length && lines[index].includes('|') && lines[index].trim()) {
+        const row = el('tr');
+        const cells = splitTableRow(lines[index]);
+        for (let cellIndex = 0; cellIndex < headRow.children.length; cellIndex++) {
+          const td = el('td'); appendInline(td, cells[cellIndex] || ''); row.append(td);
+        }
+        body.append(row); index++;
+      }
+      table.append(body); target.append(table); index--; continue;
     }
     const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (heading) { flushParagraph(); const block = el(`h${heading[1].length}`); appendInline(block, heading[2]); target.append(block); continue; }

@@ -187,6 +187,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /attachment-list/);
     const script = await (await fetch(app.base + '/app.js')).text();
     assert.match(script, /function renderMarkdown/);
+    assert.match(script, /function splitTableRow/);
+    assert.match(script, /function isTableSeparator/);
     assert.match(script, /markdown-content/);
     assert.match(script, /previous\?\.classList\.contains\('assistant'\)/);
     assert.match(script, /loadUsage/);
@@ -204,6 +206,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.doesNotMatch(script, /innerHTML/);
     const style = await (await fetch(app.base + '/style.css')).text();
     assert.match(style, /\.markdown-code/);
+    assert.match(style, /\.markdown-table/);
     assert.match(style, /\.markdown-content/);
     assert.match(style, /\.usage-panel/);
     assert.match(style, /overflow-anchor: none/);

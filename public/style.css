@@ -140,6 +140,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .inline-code { padding: 2px 5px; border: 1px solid #394155; border-radius: 5px; color: #ddd6fe; background: #171b2a; font-size: .92em; }
 .markdown-code { margin: 0 0 12px; padding: 12px; overflow-x: auto; border: 1px solid #30384f; border-radius: 10px; color: #dbeafe; background: #0a0f1d; white-space: pre; }
 .markdown-code code { font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.markdown-table { display:block; width:max-content; min-width:100%; margin:0 0 12px; overflow-x:auto; border:1px solid #30384f; border-radius:10px; background:#0a0f1d; font-size:12px; }
+.markdown-table th, .markdown-table td { min-width:92px; padding:8px 10px; border-right:1px solid #30384f; border-bottom:1px solid #30384f; text-align:left; vertical-align:top; }
+.markdown-table th { color:#eef2ff; background:#1b2437; font-weight:800; }
+.markdown-table td { color:#dbe4ff; }
+.markdown-table tr:last-child td { border-bottom:0; }
+.markdown-table th:last-child, .markdown-table td:last-child { border-right:0; }
 .tool .bubble, .tool-live .bubble { white-space: pre-wrap; }
 .live-tag { color: var(--accent); font-size: 10px; }
 .tool-live { max-width: min(760px, 92%); align-self: flex-start; border: 1px solid #29456a; border-radius: 13px; color: #c4d8f7; background: #14253c; }
