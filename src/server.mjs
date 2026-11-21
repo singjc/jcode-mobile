@@ -44,6 +44,29 @@ async function loadPassword(configHome) {
   return { password, passFile };
 }
 
+async function loadSessionSecret(configHome) {
+  const secretFile = path.join(configHome, 'session-secret');
+  let invalid = false;
+  try {
+    const secret = (await fsp.readFile(secretFile, 'utf8')).trim();
+    if (secret.length >= 32) {
+      await fsp.chmod(secretFile, 0o600);
+      return secret;
+    }
+    invalid = true;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const secret = randomBytes(32).toString('base64url');
+  if (invalid) {
+    await fsp.writeFile(secretFile, `${secret}\n`, { mode: 0o600 });
+    return secret;
+  }
+  try { await fsp.writeFile(secretFile, `${secret}\n`, { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; return loadSessionSecret(configHome); }
+  return secret;
+}
+
 async function bodyJson(req) {
   const type = (req.headers['content-type'] ?? '').split(';')[0];
   if (type !== 'application/json') throw bad('JSON request required', 415);
@@ -60,7 +83,7 @@ async function bodyJson(req) {
 
 export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1' } = {}) {
   const { password, passFile } = await loadPassword(configHome);
-  const sessionSecret = randomBytes(32).toString('base64url');
+  const sessionSecret = await loadSessionSecret(configHome);
   const failures = new Map();
   const events = new Set();
 

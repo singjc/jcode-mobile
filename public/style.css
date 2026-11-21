@@ -110,7 +110,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .activity-review { color: #fde68a; background: #4b3b25; }
 .activity-reconnecting { color: #fda4af; background: #4b2733; }
 .activity-done { color: #a7f3d0; background: #1f4138; }
-.transcript { display: flex; flex: 1; flex-direction: column; gap: 20px; padding: 28px clamp(14px, 5vw, 76px) 20px; overflow: auto; scroll-behavior: smooth; }
+.transcript { display: flex; flex: 1; flex-direction: column; gap: 20px; padding: 28px clamp(14px, 5vw, 76px) 20px; overflow: auto; overflow-anchor: none; }
 .message { display: flex; flex-direction: column; gap: 6px; max-width: min(760px, 92%); }
 .message.user { align-self: flex-end; align-items: flex-end; }
 .message.assistant { align-self: flex-start; }

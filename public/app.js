@@ -104,6 +104,11 @@ async function loadUsage(id) {
     if (state.active === id) renderUsage({ available: false, reason: error.status === 401 ? 'Sign in to view usage' : 'Usage unavailable' });
   }
 }
+function transcriptNearBottom() {
+  const transcript = $('transcript');
+  return transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 120;
+}
+function scrollTranscript() { const transcript = $('transcript'); transcript.scrollTop = transcript.scrollHeight; }
 function connection(good, text) { $('connection-text').textContent = text; $('connection-dot').className = 'dot ' + (good ? 'dot-good' : 'dot-bad'); }
 function showLogin() { login.classList.remove('hidden'); app.classList.add('hidden'); }
 function showApp() { login.classList.add('hidden'); app.classList.remove('hidden'); }
@@ -241,15 +246,16 @@ function setBubbleContent(body, role, content) {
   if (role === 'assistant') renderMarkdown(body, content);
   else body.textContent = content;
 }
-function bubble(role, content, live = false) {
+function bubble(role, content, live = false, scrollMode = 'near') {
   content = String(content ?? '');
+  const shouldScroll = scrollMode === 'force' || (scrollMode === 'near' && transcriptNearBottom());
   const previous = $('transcript').lastElementChild;
   if (!live && role === 'assistant' && previous?.classList.contains('assistant') && !previous.querySelector('.live-tag')) {
     const body = previous.querySelector('.bubble');
     const combined = previous.dataset.content ? `${previous.dataset.content}\n\n${content}` : content;
     previous.dataset.content = combined;
     setBubbleContent(body, role, combined);
-    $('transcript').scrollTop = $('transcript').scrollHeight;
+    if (shouldScroll) scrollTranscript();
     return previous;
   }
   const item = el('article', 'message ' + (role === 'user' ? 'user' : role === 'tool' ? 'tool' : 'assistant'));
@@ -264,12 +270,14 @@ function bubble(role, content, live = false) {
     if (live) item.append(el('span', 'live-tag', '● Streaming'));
   }
   $('transcript').append(item);
-  $('transcript').scrollTop = $('transcript').scrollHeight;
+  if (shouldScroll) scrollTranscript();
   return item;
 }
 async function loadHistory() {
   if (!state.active) return;
   const id = state.active;
+  const previousTop = $('transcript').scrollTop;
+  const shouldScroll = transcriptNearBottom();
   try {
     const { messages } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
     if (state.active !== id) return;
@@ -279,7 +287,9 @@ async function loadHistory() {
       empty.append(el('div', 'empty-icon', '✦'), el('h2', '', 'Start a new conversation'), el('p', '', 'Ask JCode to inspect, explain, or change something in this project.'), el('span', 'empty-tip', 'Enter to send · Shift+Enter for a new line'));
       transcript.append(empty);
     }
-    for (const m of messages) bubble(m.role, m.content || '');
+    for (const m of messages) bubble(m.role, m.content || '', false, 'none');
+    if (shouldScroll) scrollTranscript();
+    else $('transcript').scrollTop = Math.min(previousTop, Math.max(0, $('transcript').scrollHeight - $('transcript').clientHeight));
     if (state.activity === 'thinking') setActivity('done');
   } catch (error) { if (state.active === id) toast(error.message); }
 }
@@ -302,14 +312,16 @@ function addApproval(event, id) {
 }
 function updateLiveText(text) {
   setActivity('working');
-  if (!state.live) { state.liveText = ''; state.live = bubble('assistant', '', true); }
+  const shouldScroll = transcriptNearBottom();
+  if (!state.live) { state.liveText = ''; state.live = bubble('assistant', '', true, shouldScroll ? 'force' : 'none'); }
   state.liveText += text;
   state.live.dataset.content = state.liveText;
   setBubbleContent(state.live.querySelector('.bubble'), 'assistant', state.liveText);
-  $('transcript').scrollTop = $('transcript').scrollHeight;
+  if (shouldScroll) scrollTranscript();
 }
 function updateTool(event, id) {
   setActivity('tool');
+  const shouldScroll = transcriptNearBottom();
   const key = event.call_id || `${id}:${event.tool_name || event.name || 'tool'}`;
   let card = state.toolCards.get(key);
   if (!card) {
@@ -331,7 +343,7 @@ function updateTool(event, id) {
     card.details.querySelector('summary').textContent = `Tool: ${event.tool_name || event.name || 'JCode'}${event.status === 'failed' ? ' · Failed' : ' · Done'}`;
     setActivity(event.status === 'failed' ? 'review' : 'working');
   }
-  $('transcript').scrollTop = $('transcript').scrollHeight;
+  if (shouldScroll) scrollTranscript();
 }
 function connectStream(id) {
   state.eventSource?.close();
@@ -360,7 +372,12 @@ function connectStream(id) {
   source.addEventListener('error', () => { if (current()) { setActivity('reconnecting'); connection(false, 'Reconnecting…'); } });
   source.addEventListener('open', () => { if (current()) { if (state.activity === 'reconnecting') setActivity('done'); connection(true, 'Connected to JCode'); } });
 }
-async function openSession(id) {
+async function openSession(id, { updateHistory = true } = {}) {
+  if (updateHistory) {
+    const next = { jcodeMobile: 'chat', sessionId: id };
+    if (history.state?.jcodeMobile === 'chat') history.replaceState(next, '', location.href);
+    else history.pushState(next, '', location.href);
+  }
   state.active = id;
   setActivity('thinking');
   state.live = null;
@@ -374,7 +391,7 @@ async function openSession(id) {
   renderTitle(); renderSessions(); connectStream(id); await Promise.all([loadHistory(), loadUsage(id)]);
   sessionStorage.setItem('jcode-mobile-session', id);
 }
-function back() {
+function showSessionList() {
   app.classList.remove('in-chat');
   if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
   state.streamGeneration++;
@@ -382,12 +399,19 @@ function back() {
   clearUsage();
   renderSessions();
 }
+function back() {
+  if (history.state?.jcodeMobile === 'chat' && history.length > 1) history.back();
+  else {
+    history.replaceState({ jcodeMobile: 'list' }, '', location.href);
+    showSessionList();
+  }
+}
 async function submit() {
   if (!state.active) return;
   const message = $('prompt').value.trim(); if (!message) return;
   const id = state.active;
   $('prompt').value = ''; resizePrompt();
-  bubble('user', message); setActivity('thinking'); $('send').disabled = true;
+  bubble('user', message, false, 'force'); setActivity('thinking'); $('send').disabled = true;
   try { await post(`/api/sessions/${encodeURIComponent(id)}/send`, { prompt: message }); }
   catch (error) {
     toast(error.status >= 500 ? 'Send result unknown. Check the session before trying again.' : error.message);
@@ -439,14 +463,21 @@ $('new-form').addEventListener('submit', async (event) => {
   catch (error) { toast(error.message); }
 });
 $('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.streamGeneration++; state.active = null; showLogin(); });
+window.addEventListener('popstate', () => {
+  if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) openSession(history.state.sessionId, { updateHistory: false });
+  else showSessionList();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); } } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) loadUsage(state.active); } }, 20_000);
 (async () => {
   try {
     const { authenticated } = await request('/api/auth');
     if (!authenticated) { showLogin(); return; }
-    showApp(); await refreshSessions();
+    showApp();
+    if (!history.state?.jcodeMobile) history.replaceState({ jcodeMobile: 'list' }, '', location.href);
+    await refreshSessions();
     const last = sessionStorage.getItem('jcode-mobile-session');
-    if (last && state.sessions.some(s => s.session_id === last)) await openSession(last);
+    if (history.state?.jcodeMobile === 'chat' && history.state.sessionId && state.sessions.some(s => s.session_id === history.state.sessionId)) await openSession(history.state.sessionId, { updateHistory: false });
+    else if (last && state.sessions.some(s => s.session_id === last)) await openSession(last);
   } catch { showLogin(); }
 })();

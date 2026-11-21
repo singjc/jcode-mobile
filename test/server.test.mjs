@@ -96,6 +96,35 @@ test('stream provides server-sent events and no authentication bypass', async ()
   } finally { await app.close(); }
 });
 
+test('keeps the authenticated browser session across Mobile service restarts', async () => {
+  const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-session-test-'));
+  const adapter = { list: async () => [] };
+  let cookie;
+  try {
+    const first = await createApp({ adapter, configHome, port: 0 });
+    const firstBase = `http://127.0.0.1:${first.address.port}`;
+    const password = (await readFile(first.passFile, 'utf8')).trim();
+    const login = await fetch(firstBase + '/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: firstBase },
+      body: JSON.stringify({ password })
+    });
+    assert.equal(login.status, 200);
+    cookie = login.headers.get('set-cookie').split(';')[0];
+    await first.close();
+
+    const second = await createApp({ adapter, configHome, port: 0 });
+    try {
+      const auth = await fetch(`http://127.0.0.1:${second.address.port}/api/auth`, { headers: { Cookie: cookie } });
+      assert.deepEqual(await auth.json(), { authenticated: true });
+    } finally {
+      await second.close();
+    }
+  } finally {
+    await rm(configHome, { recursive: true, force: true });
+  }
+});
+
 test('serves fixed static files without directory traversal', async () => {
   const app = await fixture();
   try {
@@ -119,11 +148,15 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /previous\?\.classList\.contains\('assistant'\)/);
     assert.match(script, /loadUsage/);
     assert.match(script, /Observed since connection/);
+    assert.match(script, /function transcriptNearBottom/);
+    assert.match(script, /history\.pushState/);
+    assert.match(script, /window\.addEventListener\('popstate'/);
     assert.doesNotMatch(script, /innerHTML/);
     const style = await (await fetch(app.base + '/style.css')).text();
     assert.match(style, /\.markdown-code/);
     assert.match(style, /\.markdown-content/);
     assert.match(style, /\.usage-panel/);
+    assert.match(style, /overflow-anchor: none/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }
