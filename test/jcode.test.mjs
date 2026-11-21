@@ -28,6 +28,37 @@ test('connects to existing daemon and never launches an isolated SDK engine', as
   ]);
 });
 
+test('reports runtime model metadata and counts observed token usage once', async () => {
+  const calls = [];
+  const client = {
+    attachSession: async (id) => calls.push(['attach', id]),
+    detachSession: async (id) => calls.push(['detach', id]),
+    getRuntimeInfo: async () => ({ provider: 'openai', model: 'gpt-test', routes: [
+      { provider: 'openai', model: 'gpt-test', api_method: 'responses', available: true, detail: '', usage: { count: 7, selection_count: 9 } },
+      { provider: 'other', model: 'other-test', api_method: 'chat', available: false, detail: '' }
+    ]}),
+    close: async () => calls.push(['close'])
+  };
+  const adapter = new JcodeAdapter({ connect: async () => client });
+  adapter.globalWatcher = { stream: null };
+  adapter.observe({ ev: 'token_usage', session_id: 's-1', input: 100, output: 20, cache_read_input: 5 }, 'global');
+  adapter.observe({ ev: 'token_usage', session_id: 's-1', input: 100, output: 20, cache_read_input: 5 }, 'session');
+  const runtime = await adapter.runtime('s-1');
+  assert.deepEqual(runtime, {
+    available: true,
+    provider: 'openai',
+    model: 'gpt-test',
+    available_routes: 1,
+    route_count: 2,
+    tracked_turns: 7,
+    selected_turns: 9,
+    token_usage: { input: 100, output: 20, cache_read_input: 5, cache_creation_input: 0, turns: 1, observed_at: runtime.token_usage.observed_at },
+    limits: null,
+    limits_note: 'The installed JCode bridge does not report provider limit values.'
+  });
+  assert.deepEqual(calls, [['attach', 's-1'], ['detach', 's-1'], ['close']]);
+});
+
 test('distinguishes attached user sessions from agent activity, without guessing', async () => {
   const sessions = [
     { session_id: 'open-1', title: 'active terminal', status: 'idle', user_connected: true },

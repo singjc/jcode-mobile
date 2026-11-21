@@ -25,6 +25,18 @@
 .activity-reconnecting { border-color:#713746; background:#2d1e28; }
 .activity-reconnecting .activity-dot { background:var(--danger); box-shadow:0 0 0 4px #fda4af1f; }
 @media (max-width:720px) { .activity-banner { width:calc(100% - 20px); margin-top:8px; font-size:11px; } }
+.usage-panel { width:min(760px,calc(100% - 28px)); margin:10px auto 0; border:1px solid var(--line); border-radius:13px; color:#dbe4ff; background:#0f1728cc; box-shadow:0 8px 22px #0002; }
+.usage-panel summary { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:38px; padding:9px 13px; cursor:pointer; list-style:none; font-size:12px; font-weight:700; }
+.usage-panel summary::-webkit-details-marker { display:none; }
+.usage-panel summary::after { color:var(--muted); content:'+'; font-size:16px; font-weight:400; }
+.usage-panel[open] summary::after { content:'−'; }
+.usage-panel summary .muted { overflow:hidden; font-size:10px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+.usage-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:1px; margin:0 9px 9px; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--line); }
+.usage-grid div { min-width:0; padding:9px 10px; background:var(--panel); }
+.usage-grid span, .usage-grid strong { display:block; }
+.usage-grid span { overflow:hidden; color:var(--muted); font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.usage-grid strong { margin-top:4px; overflow:hidden; color:#eef2ff; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.usage-grid .usage-wide { grid-column:1 / -1; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--bg); }
@@ -177,6 +189,8 @@ dialog::backdrop { background: #02040aaa; backdrop-filter: blur(5px); }
   .chat-heading h1 { font-size: 15px; }
   .chat-heading p { max-width: 42vw; font-size: 10px; }
   .status-pill { padding: 5px 8px; font-size: 9px; }
+  .usage-panel { width:calc(100% - 20px); margin-top:8px; }
+  .usage-grid { grid-template-columns:repeat(2,1fr); }
   .transcript { gap: 17px; padding: 20px 12px 12px; }
   .message, .tool-live { max-width: 94%; }
   .bubble { padding: 11px 13px; font-size: 13px; }

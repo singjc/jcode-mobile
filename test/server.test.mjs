@@ -11,6 +11,7 @@ async function fixture() {
   const adapter = {
     list: async () => [{ session_id: 's-1', title: 'OpenMS', status: 'idle', working_dir: '/tmp' }],
     history: async (id) => [{ role: 'user', content: '<script>safe text</script>' }],
+    runtime: async (id) => ({ available: true, provider: 'demo', model: `model-${id}`, available_routes: 2, route_count: 3, tracked_turns: 4, selected_turns: 5, token_usage: { input: 120, output: 45, turns: 1 }, limits: null, limits_note: 'Not reported by fixture bridge' }),
     listen: async (_id, emit) => {
       emit({ ev: 'text_delta', text: 'Hello' });
       emit({ ev: 'tool_exec', call_id: 'call-1', output: 'tool output', secret: 'must not pass' });
@@ -58,6 +59,8 @@ test('authenticated workflow: list, history, send, permission, stop, rename, new
     assert.equal((await list.json()).sessions[0].title, 'OpenMS');
     const history = await fetch(app.base + '/api/sessions/s-1/history', { headers });
     assert.equal((await history.json()).messages[0].content, '<script>safe text</script>');
+    const runtime = await fetch(app.base + '/api/sessions/s-1/runtime', { headers });
+    assert.deepEqual((await runtime.json()).runtime, { available: true, provider: 'demo', model: 'model-s-1', available_routes: 2, route_count: 3, tracked_turns: 4, selected_turns: 5, token_usage: { input: 120, output: 45, turns: 1 }, limits: null, limits_note: 'Not reported by fixture bridge' });
     assert.equal((await app.post('/api/sessions/s-1/send', { prompt: 'continue' }, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions/s-1/cancel', {}, cookie)).status, 200);
     assert.equal((await app.post('/api/sessions/s-1/decision', { request_id: 'r1', decision: 'deny' }, cookie)).status, 200);
@@ -107,14 +110,20 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /data-filter="approval"/);
     assert.match(html, /activity-banner/);
     assert.match(html, /activity-text/);
+    assert.match(html, /usage-panel/);
+    assert.match(html, /usage-model/);
+    assert.match(html, /usage-limits/);
     const script = await (await fetch(app.base + '/app.js')).text();
     assert.match(script, /function renderMarkdown/);
     assert.match(script, /markdown-content/);
     assert.match(script, /previous\?\.classList\.contains\('assistant'\)/);
+    assert.match(script, /loadUsage/);
+    assert.match(script, /Observed since connection/);
     assert.doesNotMatch(script, /innerHTML/);
     const style = await (await fetch(app.base + '/style.css')).text();
     assert.match(style, /\.markdown-code/);
     assert.match(style, /\.markdown-content/);
+    assert.match(style, /\.usage-panel/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }

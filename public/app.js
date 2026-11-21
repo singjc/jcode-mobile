@@ -50,6 +50,60 @@ function setActivity(value) {
     $('activity-detail').textContent = value === 'thinking' ? 'JCode is thinking about your request' : value === 'working' ? 'JCode is writing a response' : value === 'tool' ? 'JCode is using a tool' : value === 'review' ? 'JCode needs your review' : value === 'reconnecting' ? 'Reconnecting to JCode' : 'Waiting for a prompt';
   }
 }
+function formatCount(value) { return Number.isFinite(value) ? new Intl.NumberFormat().format(value) : 'Not available'; }
+function formatTokens(usage) {
+  if (!usage) return 'No events observed';
+  const parts = [];
+  if (Number.isFinite(usage.input)) parts.push(`${formatCount(usage.input)} in`);
+  if (Number.isFinite(usage.output)) parts.push(`${formatCount(usage.output)} out`);
+  if (Number.isFinite(usage.cache_read_input) && usage.cache_read_input > 0) parts.push(`${formatCount(usage.cache_read_input)} cached`);
+  return parts.length ? parts.join(' · ') : 'No token values reported';
+}
+function clearUsage() {
+  const panel = $('usage-panel');
+  panel.classList.add('hidden');
+  $('usage-summary').textContent = 'Choose a session';
+  $('usage-model').textContent = 'Not available';
+  $('usage-tokens').textContent = 'Not available';
+  $('usage-routes').textContent = 'Not available';
+  $('usage-turns').textContent = 'Not available';
+  $('usage-limits').textContent = 'Not reported by bridge';
+}
+function renderUsage(runtime) {
+  const panel = $('usage-panel');
+  panel.classList.remove('hidden');
+  if (!runtime?.available) {
+    $('usage-summary').textContent = 'Unavailable';
+    $('usage-model').textContent = runtime?.reason || 'Not available';
+    $('usage-tokens').textContent = 'Not available';
+    $('usage-routes').textContent = 'Not available';
+    $('usage-turns').textContent = 'Not available';
+    $('usage-limits').textContent = 'Not reported by bridge';
+    return;
+  }
+  const model = [runtime.provider, runtime.model].filter(Boolean).join(' · ') || 'Model not reported';
+  const observed = runtime.token_usage;
+  $('usage-summary').textContent = observed ? `Observed since connection · ${formatCount(observed.turns)} turns` : 'Runtime metadata available';
+  $('usage-model').textContent = model;
+  $('usage-tokens').textContent = formatTokens(observed);
+  $('usage-routes').textContent = Number.isFinite(runtime.available_routes) && Number.isFinite(runtime.route_count)
+    ? `${formatCount(runtime.available_routes)} available of ${formatCount(runtime.route_count)}` : 'Not available';
+  $('usage-turns').textContent = Number.isFinite(runtime.tracked_turns)
+    ? `${formatCount(runtime.tracked_turns)} tracked · ${formatCount(runtime.selected_turns)} selected`
+    : 'Not available';
+  $('usage-limits').textContent = runtime.limits
+    ? JSON.stringify(runtime.limits)
+    : (runtime.limits_note || 'Not reported by bridge');
+}
+async function loadUsage(id) {
+  if (!id) return;
+  try {
+    const { runtime } = await request(`/api/sessions/${encodeURIComponent(id)}/runtime`);
+    if (state.active === id) renderUsage(runtime);
+  } catch (error) {
+    if (state.active === id) renderUsage({ available: false, reason: error.status === 401 ? 'Sign in to view usage' : 'Usage unavailable' });
+  }
+}
 function connection(good, text) { $('connection-text').textContent = text; $('connection-dot').className = 'dot ' + (good ? 'dot-good' : 'dot-bad'); }
 function showLogin() { login.classList.remove('hidden'); app.classList.add('hidden'); }
 function showApp() { login.classList.add('hidden'); app.classList.remove('hidden'); }
@@ -294,7 +348,7 @@ function connectStream(id) {
     else if (event.ev === 'tool_input_delta') { setActivity('tool'); updateTool(event, id); }
     else if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
     else if (event.ev === 'permission_request') { setActivity('review'); addApproval(event, id); }
-    else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); refreshSessions(true); }
+    else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); loadUsage(id); refreshSessions(true); }
     else if (['tool_start', 'tool_exec', 'tool_done'].includes(event.ev)) updateTool(event, id);
     else if (event.ev === 'stream_error') { setActivity('reconnecting'); toast(event.message || 'Session stream disconnected'); }
     else if (event.ev === 'session_status') {
@@ -312,11 +366,12 @@ async function openSession(id) {
   state.live = null;
   state.toolCards.clear();
   clearApprovals();
+  clearUsage();
   app.classList.add('in-chat');
   $('composer').classList.remove('disabled-composer');
   for (const name of ['prompt','send','stop','rename']) $(name).disabled = false;
   const loading = el('div', 'empty-state loading-state'); loading.append(el('div', 'loading-orb'), el('h2', '', 'Loading conversation…'), el('p', '', 'Reconnecting to this session')); $('transcript').replaceChildren(loading);
-  renderTitle(); renderSessions(); connectStream(id); await loadHistory();
+  renderTitle(); renderSessions(); connectStream(id); await Promise.all([loadHistory(), loadUsage(id)]);
   sessionStorage.setItem('jcode-mobile-session', id);
 }
 function back() {
@@ -324,6 +379,7 @@ function back() {
   if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
   state.streamGeneration++;
   state.active = null;
+  clearUsage();
   renderSessions();
 }
 async function submit() {
@@ -383,8 +439,8 @@ $('new-form').addEventListener('submit', async (event) => {
   catch (error) { toast(error.message); }
 });
 $('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.streamGeneration++; state.active = null; showLogin(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) loadHistory(); } });
-setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) refreshSessions(true); }, 20_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); } } });
+setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) loadUsage(state.active); } }, 20_000);
 (async () => {
   try {
     const { authenticated } = await request('/api/auth');

@@ -9,6 +9,7 @@ export class JcodeAdapter {
     this.connecting = null;
     this.watching = new Map();
     this.observed = new Map();
+    this.usage = new Map();
     this.globalWatcher = null;
     this.globalUnsupported = false;
     this.presenceBaseline = new Map();
@@ -19,6 +20,7 @@ export class JcodeAdapter {
       this.connecting = this.connectFn().then((client) => {
         this.client = client;
         this.observed.clear(); // Never carry live-state assumptions across daemon connections.
+        this.usage.clear();
         return client;
       })
         .finally(() => { this.connecting = null; });
@@ -88,7 +90,7 @@ export class JcodeAdapter {
     this.globalWatcher = watcher;
     watcher.task = (async () => {
       try {
-        for await (const event of stream) this.observe(event);
+        for await (const event of stream) this.observe(event, 'global');
       } catch {
         // Discovery remains usable when this optional activity stream is unavailable.
       } finally {
@@ -96,9 +98,51 @@ export class JcodeAdapter {
       }
     })();
   }
-  observe(event) {
+  async runtime(id) {
+    return this.withAttachedClient(id, async (client) => {
+      if (typeof client.getRuntimeInfo !== 'function') {
+        return { available: false, reason: 'Runtime usage is not supported by this JCode bridge.' };
+      }
+      let info;
+      try {
+        info = await client.getRuntimeInfo(id);
+      } catch {
+        return { available: false, reason: 'Runtime usage is not available from this JCode bridge.' };
+      }
+      const route = info.routes?.find((candidate) => candidate.provider === info.provider && candidate.model === info.model)
+        || info.routes?.find((candidate) => candidate.model === info.model);
+      const tokenUsage = this.usage.get(id);
+      return {
+        available: true,
+        provider: info.provider ?? null,
+        model: info.model ?? null,
+        available_routes: Array.isArray(info.routes) ? info.routes.filter((candidate) => candidate.available).length : null,
+        route_count: Array.isArray(info.routes) ? info.routes.length : null,
+        tracked_turns: route?.usage?.count ?? null,
+        selected_turns: route?.usage?.selection_count ?? null,
+        token_usage: tokenUsage ? { ...tokenUsage } : null,
+        limits: null,
+        limits_note: 'The installed JCode bridge does not report provider limit values.'
+      };
+    });
+  }
+  observe(event, source = 'session') {
     if (typeof event?.session_id !== 'string' || !event.session_id) return;
     let activity;
+    if (event.ev === 'token_usage') {
+      // A selected session can be visible through both the global observer and
+      // its per-session stream. Prefer the global stream when available so one
+      // token event is not counted twice.
+      if (source === 'session' && this.globalWatcher) return;
+      const previous = this.usage.get(event.session_id) || { input: 0, output: 0, cache_read_input: 0, cache_creation_input: 0, turns: 0 };
+      for (const field of ['input', 'output', 'cache_read_input', 'cache_creation_input']) {
+        if (Number.isFinite(event[field])) previous[field] += event[field];
+      }
+      previous.turns++;
+      previous.observed_at = Date.now();
+      this.usage.set(event.session_id, previous);
+      return;
+    }
     if (event.ev === 'session_status' && typeof event.status === 'string') activity = event.status;
     else if (event.ev === 'permission_request') activity = 'approval';
     else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta', 'background_progress'].includes(event.ev)) activity = 'running';
@@ -162,7 +206,7 @@ export class JcodeAdapter {
       if (!state.alive) return;
       for await (const event of stream) {
         if (!state.alive) break;
-        this.observe(event);
+        this.observe(event, 'session');
         for (const callback of state.listeners) callback(event);
       }
       if (state.alive) {
@@ -199,5 +243,6 @@ export class JcodeAdapter {
     await Promise.all([...this.watching].map(([id, state]) => this.stopWatcher(id, state)));
     await this.client?.close?.();
     this.client = null;
+    this.usage.clear();
   }
 }

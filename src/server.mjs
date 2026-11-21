@@ -111,7 +111,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           if (!(await fsp.stat(b.path).catch(() => null))?.isDirectory()) throw bad('Working directory not found');
           return json(res, 201, { session: await adapter.start('', b.path) });
         }
-        const m = route.match(/^\/api\/sessions\/([^/]+)\/(history|stream|send|cancel|decision|rename)$/);
+        const m = route.match(/^\/api\/sessions\/([^/]+)\/(history|stream|runtime|send|cancel|decision|rename)$/);
         if (!m) return json(res, 404, { error: 'Unknown API route' });
         const id = decodeURIComponent(m[1]);
         const op = m[2];
@@ -119,6 +119,10 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         // Authorize only known session IDs rather than passing attacker-controlled paths to SDK.
         if (!(await adapter.list()).some(s => s.session_id === id)) throw bad('Session no longer exists; refresh the list', 404);
         if (op === 'history' && method === 'GET') return json(res, 200, { messages: await adapter.history(id, 120) });
+        if (op === 'runtime' && method === 'GET') {
+          if (typeof adapter.runtime !== 'function') return json(res, 200, { runtime: { available: false, reason: 'Runtime usage is not supported by this JCode bridge.' } });
+          return json(res, 200, { runtime: await adapter.runtime(id) });
+        }
         if (op === 'stream' && method === 'GET') {
           res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
           res.write('retry: 2000\n: connected\n\n');

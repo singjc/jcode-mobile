@@ -71,6 +71,16 @@
         <button class="icon-btn" id="rename" title="Rename session" aria-label="Rename session" disabled>✎</button>
       </header>
       <div id="activity-banner" class="activity-banner hidden" role="status" aria-live="polite"><span class="activity-dot" aria-hidden="true"></span><strong id="activity-text">Done</strong><span id="activity-detail">Waiting for a prompt</span></div>
+      <details id="usage-panel" class="usage-panel hidden">
+        <summary><span>Model usage</span><span id="usage-summary" class="muted">Choose a session</span></summary>
+        <div class="usage-grid">
+          <div><span>Model</span><strong id="usage-model">Not available</strong></div>
+          <div><span>Tokens observed</span><strong id="usage-tokens">Not available</strong></div>
+          <div><span>Model routes</span><strong id="usage-routes">Not available</strong></div>
+          <div><span>Tracked turns</span><strong id="usage-turns">Not available</strong></div>
+          <div class="usage-wide"><span>Limits</span><strong id="usage-limits">Not reported by bridge</strong></div>
+        </div>
+      </details>
       <div class="transcript" id="transcript" aria-live="polite">
         <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p><span class="empty-tip">Your conversation will appear here</span></div>
       </div>
