@@ -270,7 +270,11 @@ $('prompt').addEventListener('keydown', (event) => { if (event.key === 'Enter' &
 $('back').addEventListener('click', back);
 $('refresh').addEventListener('click', () => refreshSessions());
 $('search').addEventListener('input', renderSessions);
-document.querySelectorAll('.filter-btn').forEach(button => button.addEventListener('click', () => { state.filter = button.dataset.filter; renderSessions(); }));
+document.querySelectorAll('.filter-btn').forEach(button => button.addEventListener('click', async () => {
+  state.filter = button.dataset.filter;
+  renderSessions();
+  if (state.filter === 'running' || state.filter === 'approval') await refreshSessions(true);
+}));
 $('stop').addEventListener('click', async () => {
   if (!state.active || !confirm('Stop the current JCode turn?')) return;
   try { await post(`/api/sessions/${encodeURIComponent(state.active)}/cancel`); setActivity('done'); toast('Stop request sent'); }
