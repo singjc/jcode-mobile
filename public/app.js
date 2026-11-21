@@ -1,0 +1,231 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const app = $('app'), login = $('login');
+const state = { sessions: [], active: null, eventSource: null, live: null, knownPermissions: new Set() };
+let toastTimer;
+function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
+async function request(route, options = {}) {
+  const response = await fetch(route, {
+    credentials: 'same-origin', cache: 'no-store',
+    ...options,
+    ...(options.body ? { headers: { 'Content-Type': 'application/json' } } : {})
+  });
+  let data;
+  try { data = await response.json(); } catch { throw new Error('Unexpected server response'); }
+  if (!response.ok) {
+    if (response.status === 401) { login.classList.remove('hidden'); app.classList.add('hidden'); }
+    throw new Error(data.error || `Request failed (${response.status})`);
+  }
+  return data;
+}
+async function post(route, value = {}) { return request(route, { method: 'POST', body: JSON.stringify(value) }); }
+function label(s) { return s.title || s.agent_label || (s.working_dir || '').split('/').filter(Boolean).pop() || s.session_id.slice(0, 10); }
+function status(s) {
+  const x = String(s?.live_status ?? s?.status ?? '').trim().toLowerCase();
+  if (/permission|approval|input.required|waiting.for.user/.test(x)) return 'approval';
+  if (/run|working|busy|stream|generat|execut|active|thinking|in.progress/.test(x)) return 'running';
+  if (/^(idle|done|completed|finished|ready|stopped)$/.test(x)) return 'idle';
+  return 'unknown';
+}
+function connected(s) { return s?.user_connected === true; }
+function presenceSupported() { return state.sessions.some(s => Object.hasOwn(s, 'user_connected')); }
+function el(tag, cls, text) { const v = document.createElement(tag); if (cls) v.className = cls; if (text !== undefined) v.textContent = text; return v; }
+function statusView(value) { return value === 'running' ? 'Working' : value === 'approval' ? 'Review' : value === 'idle' ? 'Idle' : 'Unknown'; }
+function connection(good, text) { $('connection-text').textContent = text; $('connection-dot').className = 'dot ' + (good ? 'dot-good' : 'dot-bad'); }
+function showLogin() { login.classList.remove('hidden'); app.classList.add('hidden'); }
+function showApp() { login.classList.add('hidden'); app.classList.remove('hidden'); }
+function renderSessions() {
+  const q = $('search').value.toLowerCase();
+  const list = $('session-list'); list.replaceChildren();
+  const onlyConnected = $('connected-only').checked;
+  const sessions = state.sessions
+    .filter(s => (!onlyConnected || connected(s)) && `${label(s)} ${s.working_dir || ''} ${s.session_id}`.toLowerCase().includes(q))
+    .map((s, index) => ({ s, index }))
+    .sort((a, b) => Number(connected(b.s)) - Number(connected(a.s))
+      || Number(status(b.s) === 'approval') - Number(status(a.s) === 'approval')
+      || Number(status(b.s) === 'running') - Number(status(a.s) === 'running')
+      || a.index - b.index)
+    .map(x => x.s);
+  $('stat-total').textContent = String(state.sessions.length);
+  $('stat-connected').textContent = presenceSupported() ? String(state.sessions.filter(connected).length) : '—';
+  $('stat-running').textContent = String(state.sessions.filter(s => status(s) === 'running').length);
+  $('stat-other').textContent = String(state.sessions.filter(s => status(s) === 'approval').length);
+  $('presence-note').textContent = presenceSupported()
+    ? 'Connected sessions appear first. Connected means a user client is attached, not necessarily that JCode is generating output.'
+    : 'Your JCode bridge does not report user connection presence. Connected sessions cannot yet be identified.';
+  if (!sessions.length) {
+    list.append(el('p','placeholder',onlyConnected ? 'No connected sessions reported. Try All sessions, or check whether your JCode build reports user_connected.' : 'No matching sessions.'));
+    return;
+  }
+  for (const s of sessions) {
+    const button = el('button', 'session-card' + (s.session_id === state.active ? ' selected' : ''));
+    button.type = 'button'; button.title = s.session_id;
+    button.setAttribute('aria-label', `Open ${label(s)}`);
+    button.append(el('div', 'avatar', label(s).trim().slice(0, 2).toUpperCase()));
+    const details = el('div', 'session-details');
+    details.append(el('strong', '', label(s)), el('small', '', s.working_dir || 'Saved JCode session'));
+    button.append(details);
+    const right = el('div', 'session-time');
+    if (connected(s)) right.append(el('span','connected-label','● Connected'));
+    right.append(el('span', '', statusView(status(s))));
+    right.append(el('i', 'state-dot ' + (status(s) === 'idle' ? '' : status(s)))); button.append(right);
+    button.addEventListener('click', () => openSession(s.session_id)); list.append(button);
+  }
+}
+async function refreshSessions(quiet = false) {
+  try {
+    const data = await request('/api/sessions');
+    state.sessions = data.sessions;
+    renderSessions(); connection(true, 'Connected to JCode');
+    if (state.active) renderTitle();
+  } catch (error) { connection(false, 'Bridge unavailable'); if (!quiet) toast(error.message); }
+}
+function renderTitle() {
+  const s = state.sessions.find(x => x.session_id === state.active);
+  $('session-title').textContent = s ? label(s) : 'Unknown session';
+  $('session-path').textContent = s?.working_dir || state.active || 'No project directory';
+  const st = status(s); $('session-status').className = 'status-pill ' + (st === 'idle' ? '' : st);
+  $('session-status').textContent = (connected(s) ? 'Connected · ' : '') + statusView(st);
+}
+function bubble(role, content, live = false) {
+  const item = el('article', 'message ' + (role === 'user' ? 'user' : role === 'tool' ? 'tool' : 'assistant'));
+  if (role === 'tool') {
+    const details = el('details'); details.append(el('summary', '', 'Tool output'));
+    details.append(el('div', 'bubble', content)); item.append(details);
+  } else {
+    item.append(el('span', 'who', role === 'user' ? 'You' : 'JCode'));
+    item.append(el('div', 'bubble', content));
+    if (live) item.append(el('span', 'live-tag', '● Streaming'));
+  }
+  $('transcript').append(item);
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+  return item;
+}
+async function loadHistory() {
+  if (!state.active) return;
+  const id = state.active;
+  try {
+    const { messages } = await request(`/api/sessions/${encodeURIComponent(id)}/history`);
+    if (state.active !== id) return;
+    const transcript = $('transcript'); transcript.replaceChildren(); state.live = null;
+    if (!messages.length) transcript.append(el('div', 'empty-state', 'This session has no messages yet. Send a prompt to begin.'));
+    for (const m of messages) bubble(m.role, m.content || '');
+  } catch (error) { if (state.active === id) toast(error.message); }
+}
+function clearApprovals() { $('approvals').replaceChildren(); state.knownPermissions.clear(); }
+function addApproval(event, id) {
+  if (!event.request_id || state.knownPermissions.has(event.request_id)) return;
+  state.knownPermissions.add(event.request_id);
+  const box = el('div','approval-card'); box.append(el('strong','', `Tool approval · ${event.tool_name || 'JCode'}`));
+  box.append(el('p','', event.description || 'JCode is asking to run a tool. Review this request on your workstation if the description is incomplete.'));
+  const actions = el('div','actions');
+  const deny = el('button','secondary','Deny'), allow = el('button','primary','Allow once');
+  for (const [button, decision] of [[deny, 'deny'], [allow, 'allow']]) {
+    button.type = 'button'; button.addEventListener('click', async () => {
+      allow.disabled = deny.disabled = true;
+      try { await post(`/api/sessions/${encodeURIComponent(id)}/decision`, { request_id: event.request_id, decision }); box.remove(); state.knownPermissions.delete(event.request_id); toast(`Permission ${decision === 'allow' ? 'approved' : 'denied'}`); }
+      catch (error) { allow.disabled = deny.disabled = false; toast(error.message); }
+    });
+  }
+  actions.append(deny, allow); box.append(actions); $('approvals').append(box);
+}
+function updateLiveText(text) {
+  if (!state.live) state.live = bubble('assistant', '', true);
+  const body = state.live.querySelector('.bubble'); body.textContent += text;
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+}
+function connectStream(id) {
+  state.eventSource?.close();
+  const source = new EventSource(`/api/sessions/${encodeURIComponent(id)}/stream`);
+  state.eventSource = source;
+  source.addEventListener('message', (message) => {
+    if (state.active !== id) return;
+    let event; try { event = JSON.parse(message.data); } catch { return; }
+    if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
+    else if (event.ev === 'permission_request') addApproval(event, id);
+    else if (event.ev === 'turn_done') { state.live = null; loadHistory(); refreshSessions(true); }
+    else if (event.ev === 'tool_start') { /* transcript is persisted and refreshed at turn_done */ }
+    else if (event.ev === 'stream_error') toast(event.message || 'Session stream disconnected');
+    else if (event.ev === 'session_status') refreshSessions(true);
+  });
+  source.addEventListener('error', () => { if (state.active === id) connection(false, 'Reconnecting…'); });
+  source.addEventListener('open', () => { if (state.active === id) connection(true, 'Connected to JCode'); });
+}
+async function openSession(id) {
+  state.active = id;
+  state.live = null;
+  clearApprovals();
+  app.classList.add('in-chat');
+  $('composer').classList.remove('disabled-composer');
+  for (const name of ['prompt','send','stop','rename']) $(name).disabled = false;
+  $('transcript').replaceChildren(el('div','empty-state','Loading conversation…'));
+  renderTitle(); renderSessions(); connectStream(id); await loadHistory();
+  sessionStorage.setItem('jcode-mobile-session', id);
+}
+function back() {
+  app.classList.remove('in-chat');
+  if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
+  state.active = null;
+  renderSessions();
+}
+async function submit() {
+  if (!state.active) return;
+  const message = $('prompt').value.trim(); if (!message) return;
+  const id = state.active;
+  $('prompt').value = ''; resizePrompt();
+  bubble('user', message); $('send').disabled = true;
+  try { await post(`/api/sessions/${encodeURIComponent(id)}/send`, { prompt: message }); }
+  catch (error) { toast(error.message); if (state.active === id) $('prompt').value = message; }
+  finally { $('send').disabled = false; }
+}
+function resizePrompt() { const textarea = $('prompt'); textarea.style.height = 'auto'; textarea.style.height = Math.min(textarea.scrollHeight, 180) + 'px'; }
+$('login-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); $('login-error').textContent = '';
+  try { await post('/api/login', { password: $('password').value }); $('password').value = ''; showApp(); await refreshSessions(); }
+  catch (error) { $('login-error').textContent = error.message; }
+});
+$('toggle-password').addEventListener('click', () => {
+  const input = $('password');
+  const visible = input.type === 'text';
+  input.type = visible ? 'password' : 'text';
+  $('toggle-password').textContent = visible ? 'Show' : 'Hide';
+  $('toggle-password').setAttribute('aria-pressed', String(!visible));
+});
+$('composer').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
+$('prompt').addEventListener('input', resizePrompt);
+$('prompt').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); } });
+$('back').addEventListener('click', back);
+$('refresh').addEventListener('click', () => refreshSessions());
+$('search').addEventListener('input', renderSessions);
+$('connected-only').addEventListener('change', renderSessions);
+$('stop').addEventListener('click', async () => {
+  if (!state.active || !confirm('Stop the current JCode turn?')) return;
+  try { await post(`/api/sessions/${encodeURIComponent(state.active)}/cancel`); toast('Stop request sent'); }
+  catch (error) { toast(error.message); }
+});
+$('rename').addEventListener('click', async () => {
+  if (!state.active) return;
+  const value = prompt('Rename this session', $('session-title').textContent);
+  if (!value?.trim()) return;
+  try { await post(`/api/sessions/${encodeURIComponent(state.active)}/rename`, { title: value.trim() }); await refreshSessions(); }
+  catch (error) { toast(error.message); }
+});
+$('new-session').addEventListener('click', () => $('new-dialog').showModal());
+$('new-cancel').addEventListener('click', () => $('new-dialog').close());
+$('new-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try { const { session } = await post('/api/sessions', { path: $('new-path').value.trim() }); $('new-dialog').close(); await refreshSessions(); await openSession(session.session_id); }
+  catch (error) { toast(error.message); }
+});
+$('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.active = null; showLogin(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) loadHistory(); } });
+setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) refreshSessions(true); }, 20_000);
+(async () => {
+  try {
+    const { authenticated } = await request('/api/auth');
+    if (!authenticated) { showLogin(); return; }
+    showApp(); await refreshSessions();
+    const last = sessionStorage.getItem('jcode-mobile-session');
+    if (last && state.sessions.some(s => s.session_id === last)) await openSession(last);
+  } catch { showLogin(); }
+})();

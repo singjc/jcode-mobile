@@ -1,0 +1,160 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JcodeAdapter } from '../src/jcode.mjs';
+
+test('connects to existing daemon and never launches an isolated SDK engine', async () => {
+  const calls = [];
+  const readClient = {
+    listSessions: async (options) => { calls.push(['listSessions', options]); return [{ session_id: 'abc' }]; },
+    peekSession: async (id, limit) => { calls.push(['peekSession', id, limit]); return [{ role: 'assistant', content: 'hello' }]; },
+  };
+  const operationClient = {
+    attachSession: async (id) => { calls.push(['attachSession', id]); return { session_id: id }; },
+    sendMessage: async (id, content) => { calls.push(['sendMessage', id, content]); },
+    detachSession: async (id) => { calls.push(['detachSession', id]); },
+    cancel: async (id) => { calls.push(['cancel', id]); },
+    close: async () => { calls.push(['close']); }
+  };
+  let connections = 0;
+  const adapter = new JcodeAdapter({ connect: async () => { connections++; return connections === 1 ? readClient : operationClient; } });
+  assert.equal((await adapter.list())[0].session_id, 'abc');
+  assert.equal((await adapter.history('abc', 9))[0].content, 'hello');
+  await adapter.send('abc', 'continue'); await adapter.cancel('abc');
+  assert.equal(connections, 3);
+  assert.deepEqual(calls, [
+    ['listSessions', { limit: 300 }], ['peekSession', 'abc', 9],
+    ['attachSession', 'abc'], ['sendMessage', 'abc', 'continue'], ['detachSession', 'abc'], ['close'],
+    ['attachSession', 'abc'], ['cancel', 'abc'], ['detachSession', 'abc'], ['close']
+  ]);
+});
+
+test('distinguishes attached user sessions from agent activity, without guessing', async () => {
+  const sessions = [
+    { session_id: 'open-1', title: 'active terminal', status: 'idle', user_connected: true },
+    { session_id: 'saved-1', title: 'historical', status: 'idle', user_connected: false },
+    { session_id: 'legacy-1', title: 'older daemon', status: 'idle' }
+  ];
+  const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async () => sessions }) });
+  const before = await adapter.listWithActivity();
+  assert.equal(before[0].user_connected, true);
+  assert.equal(before[0].status, 'idle');
+  assert.equal(Object.hasOwn(before[2], 'user_connected'), false);
+  adapter.observe({ ev: 'session_status', session_id: 'open-1', status: 'running' });
+  const running = await adapter.listWithActivity();
+  assert.equal(running[0].live_status, 'running');
+  assert.equal(running[0].user_connected, true);
+  adapter.observe({ ev: 'permission_request', session_id: 'open-1' });
+  assert.equal((await adapter.listWithActivity())[0].live_status, 'approval');
+  adapter.observe({ ev: 'turn_done', session_id: 'open-1' });
+  assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
+});
+
+test('discovery is read-only and does not start a global attachment stream', async () => {
+  let globalEventsCalled = false;
+  let attachCalls = 0;
+  const sessions = [
+    { session_id: 'desktop-1', status: 'idle', user_connected: true },
+    { session_id: 'desktop-2', status: 'idle', user_connected: true },
+    { session_id: 'saved-1', status: 'idle', user_connected: false }
+  ];
+  const adapter = new JcodeAdapter({ connect: async () => ({
+    listSessions: async () => sessions,
+    globalEvents: () => { globalEventsCalled = true; throw new Error('global stream must not start during discovery'); },
+    attachSession: async () => { attachCalls++; }
+  }) });
+
+  const discovered = await adapter.listWithActivity();
+  assert.deepEqual(discovered.map((s) => s.user_connected), [true, true, false]);
+  assert.equal(globalEventsCalled, false);
+  assert.equal(attachCalls, 0);
+});
+
+test('one stream attachment is shared by listeners and detached on final release', async () => {
+  const calls = [];
+  let resolveNext;
+  let stopped = false;
+  const stream = {
+    async next() {
+      if (stopped) return { done: true, value: undefined };
+      return new Promise((resolve) => { resolveNext = resolve; });
+    },
+    async return() {
+      stopped = true;
+      resolveNext?.({ done: true, value: undefined });
+      calls.push(['stream.return']);
+      return { done: true, value: undefined };
+    },
+    [Symbol.asyncIterator]() { return this; }
+  };
+  const client = {
+    events: () => stream,
+    attachSession: async (id) => calls.push(['attachSession', id]),
+    detachSession: async (id) => calls.push(['detachSession', id]),
+    close: async () => calls.push(['close'])
+  };
+  let connections = 0;
+  const adapter = new JcodeAdapter({ connect: async () => { connections++; return client; } });
+  const received = [];
+  const releaseOne = await adapter.listen('desktop-1', (event) => received.push(['one', event]));
+  const releaseTwo = await adapter.listen('desktop-1', (event) => received.push(['two', event]));
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(connections, 1);
+  assert.deepEqual(calls, [['attachSession', 'desktop-1']]);
+  resolveNext?.({ done: false, value: { ev: 'text_delta', session_id: 'desktop-1', text: 'ok' } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(received, [
+    ['one', { ev: 'text_delta', session_id: 'desktop-1', text: 'ok' }],
+    ['two', { ev: 'text_delta', session_id: 'desktop-1', text: 'ok' }]
+  ]);
+
+  releaseOne();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [['attachSession', 'desktop-1']]);
+  releaseTwo();
+  await adapter.watching.get('desktop-1')?.stopping;
+  assert.deepEqual(calls, [
+    ['attachSession', 'desktop-1'],
+    ['stream.return'],
+    ['detachSession', 'desktop-1'],
+    ['close']
+  ]);
+  assert.equal(adapter.watching.has('desktop-1'), false);
+});
+
+test('reconnecting a stream creates a fresh attachment without affecting other sessions', async () => {
+  const clients = [];
+  const makeClient = (number) => {
+    const calls = [];
+    let stopped = false;
+    const stream = {
+      async next() { return stopped ? { done: true } : new Promise(() => {}); },
+      async return() { stopped = true; calls.push(['return']); return { done: true }; },
+      [Symbol.asyncIterator]() { return this; }
+    };
+    const client = {
+      calls,
+      events: () => stream,
+      attachSession: async (id) => calls.push(['attach', id]),
+      detachSession: async (id) => calls.push(['detach', id]),
+      close: async () => calls.push(['close'])
+    };
+    clients.push({ number, client });
+    return client;
+  };
+  const adapter = new JcodeAdapter({ connect: async () => makeClient(clients.length + 1) });
+  const releaseFirst = await adapter.listen('desktop-1', () => {});
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseFirst();
+  await adapter.watching.get('desktop-1')?.stopping;
+  const releaseSecond = await adapter.listen('desktop-2', () => {});
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseSecond();
+  await adapter.watching.get('desktop-2')?.stopping;
+
+  assert.equal(clients.length, 2);
+  assert.deepEqual(clients.map(({ client }) => client.calls), [
+    [['attach', 'desktop-1'], ['return'], ['detach', 'desktop-1'], ['close']],
+    [['attach', 'desktop-2'], ['return'], ['detach', 'desktop-2'], ['close']]
+  ]);
+});

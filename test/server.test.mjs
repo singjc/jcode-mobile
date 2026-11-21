@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../src/server.mjs';
+
+async function fixture() {
+  const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-test-'));
+  const called = [];
+  const adapter = {
+    list: async () => [{ session_id: 's-1', title: 'OpenMS', status: 'idle', working_dir: '/tmp' }],
+    history: async (id) => [{ role: 'user', content: '<script>safe text</script>' }],
+    listen: async (_id, emit) => { emit({ ev: 'text_delta', text: 'Hello' }); return () => called.push(['unlisten']); },
+    send: async (id, prompt) => called.push(['send', id, prompt]),
+    cancel: async (id) => called.push(['cancel', id]),
+    decision: async (id, rid, val) => called.push(['decision', id, rid, val]),
+    rename: async (id, title) => called.push(['rename', id, title]),
+    start: async (_ignored, p) => { called.push(['new', p]); return { session_id: 's-2' }; }
+  };
+  const app = await createApp({ adapter, configHome, port: 0 });
+  const base = `http://127.0.0.1:${app.address.port}`;
+  const password = (await readFile(app.passFile, 'utf8')).trim();
+  const close = async () => { await app.close(); await rm(configHome, { recursive: true, force: true }); };
+  const post = (url, payload, cookie = '', origin = base) => fetch(base + url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookie }, body: JSON.stringify(payload)
+  });
+  return { ...app, adapter, called, base, password, close, post };
+}
+
+test('private by default; password persists in owner-only file', async () => {
+  const app = await fixture();
+  try {
+    const unauth = await fetch(app.base + '/api/sessions');
+    assert.equal(unauth.status, 401);
+    const auth = await fetch(app.base + '/api/auth');
+    assert.equal((await auth.json()).authenticated, false);
+    const mode = (await import('node:fs')).statSync(app.passFile).mode & 0o777;
+    assert.equal(mode, 0o600);
+    const invalid = await app.post('/api/login', { password: 'invalid' });
+    assert.equal(invalid.status, 401);
+  } finally { await app.close(); }
+});
+
+test('authenticated workflow: list, history, send, permission, stop, rename, new', async () => {
+  const app = await fixture();
+  try {
+    const login = await app.post('/api/login', { password: app.password });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    assert.match(cookie, /jcode_mobile_sid=/);
+    const headers = { Cookie: cookie };
+    const list = await fetch(app.base + '/api/sessions', { headers });
+    assert.equal((await list.json()).sessions[0].title, 'OpenMS');
+    const history = await fetch(app.base + '/api/sessions/s-1/history', { headers });
+    assert.equal((await history.json()).messages[0].content, '<script>safe text</script>');
+    assert.equal((await app.post('/api/sessions/s-1/send', { prompt: 'continue' }, cookie)).status, 200);
+    assert.equal((await app.post('/api/sessions/s-1/cancel', {}, cookie)).status, 200);
+    assert.equal((await app.post('/api/sessions/s-1/decision', { request_id: 'r1', decision: 'deny' }, cookie)).status, 200);
+    assert.equal((await app.post('/api/sessions/s-1/rename', { title: 'Reader' }, cookie)).status, 200);
+    assert.equal((await app.post('/api/sessions', { path: '/tmp' }, cookie)).status, 201);
+    assert.deepEqual(app.called, [['send','s-1','continue'],['cancel','s-1'],['decision','s-1','r1','deny'],['rename','s-1','Reader'],['new','/tmp']]);
+    assert.equal((await app.post('/api/sessions/s-1/decision', { request_id: 'r2', decision: 'allow_always' }, cookie)).status, 400);
+    assert.equal((await app.post('/api/sessions/s-1/send', { prompt: 'x'.repeat(16_000) }, cookie)).status, 400);
+    assert.equal((await app.post('/api/sessions/invalid/cancel', {}, cookie)).status, 404);
+    assert.equal((await app.post('/api/sessions/s-1/cancel', {}, cookie, 'https://evil.example')).status, 403);
+    const logout = await app.post('/api/logout', {}, cookie); assert.equal(logout.status, 200);
+  } finally { await app.close(); }
+});
+
+test('stream provides server-sent events and no authentication bypass', async () => {
+  const app = await fixture();
+  try {
+    const denied = await fetch(app.base + '/api/sessions/s-1/stream'); assert.equal(denied.status, 401);
+    const login = await app.post('/api/login', { password: app.password });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const controller = new AbortController();
+    const stream = await fetch(app.base + '/api/sessions/s-1/stream', { headers: { Cookie: cookie }, signal: controller.signal });
+    assert.equal(stream.status, 200);
+    assert.match(stream.headers.get('content-type'), /text\/event-stream/);
+    const reader = stream.body.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    assert.match(first, /connected/);
+    controller.abort();
+  } finally { await app.close(); }
+});
+
+test('serves fixed static files without directory traversal', async () => {
+  const app = await fixture();
+  try {
+    const page = await fetch(app.base + '/');
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /JCode Mobile/);
+    assert.match(html, /toggle-password/);
+    const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
+    const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
+  } finally { await app.close(); }
+});

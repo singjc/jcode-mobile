@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101625">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Private mobile dashboard for your local JCode sessions">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <title>JCode Mobile</title>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="login" class="login-shell hidden">
+    <div class="login-panel">
+      <div class="brand-symbol">J<span>›</span></div>
+      <p class="eyebrow">PRIVATE WORKSPACE</p>
+      <h1>JCode Mobile</h1>
+      <p class="muted">Your coding sessions, wherever you are. Connect through your private Tailscale network.</p>
+      <form id="login-form">
+        <label for="password">Access password</label>
+        <div class="password-field">
+          <input id="password" type="password" required autocomplete="current-password" placeholder="Password from your workstation">
+          <button id="toggle-password" class="secondary password-toggle" type="button" aria-controls="password" aria-pressed="false">Show</button>
+        </div>
+        <button class="primary wide" type="submit">Unlock dashboard <span>→</span></button>
+      </form>
+      <div id="login-error" class="error-text" role="alert"></div>
+      <p class="tiny muted">Use the access password configured on your workstation.</p>
+    </div>
+  </div>
+
+  <div id="app" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <header class="side-top">
+        <div class="brand-mark">J<span>›</span></div>
+        <div class="brand-copy"><strong>JCode</strong><small>MOBILE</small></div>
+        <button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button>
+      </header>
+      <section class="machine-panel">
+        <div class="machine-icon">⌘</div>
+        <div class="machine-copy"><strong>Local workstation</strong><span><i id="connection-dot" class="dot dot-neutral"></i><span id="connection-text">Connecting…</span></span></div>
+        <button id="refresh" class="icon-btn" title="Refresh session list" aria-label="Refresh sessions">↻</button>
+      </section>
+      <section class="stat-strip" aria-label="Session summary">
+        <div><strong id="stat-total">—</strong><span>Saved</span></div>
+        <div><strong id="stat-connected">—</strong><span>Connected</span></div>
+        <div><strong id="stat-running">—</strong><span>Working</span></div>
+        <div><strong id="stat-other">—</strong><span>Review</span></div>
+      </section>
+      <div class="section-head"><h2>Sessions</h2><button id="new-session" title="New session" aria-label="Create a new session" class="plus-btn">+</button></div>
+      <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Filter projects and sessions" aria-label="Filter sessions"></label>
+      <label class="connected-filter"><input id="connected-only" type="checkbox"> Show connected sessions only</label>
+      <p id="presence-note" class="presence-note" aria-live="polite"></p>
+      <nav id="session-list" class="session-list" aria-label="Sessions"></nav>
+      <div class="side-footer"><span>Local-only bridge</span><span>v0.1.2</span></div>
+    </aside>
+    <main class="main-view" id="main-view">
+      <header class="chat-header">
+        <button class="icon-btn back-btn" id="back" aria-label="Return to sessions">‹</button>
+        <div class="chat-heading"><h1 id="session-title">Select a session</h1><p id="session-path">Choose a project from the list</p></div>
+        <span class="status-pill" id="session-status">Unknown</span>
+        <button class="icon-btn" id="rename" title="Rename session" aria-label="Rename session" disabled>✎</button>
+      </header>
+      <div class="transcript" id="transcript" aria-live="polite">
+        <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p></div>
+      </div>
+      <div id="approvals" class="approval-area" aria-live="assertive"></div>
+      <form id="composer" class="composer disabled-composer">
+        <textarea id="prompt" rows="1" placeholder="Message JCode…" aria-label="Message JCode" disabled></textarea>
+        <div class="composer-actions"><span class="composer-hint">Enter to send · Shift+Enter for a new line</span><div class="composer-buttons"><button id="stop" class="secondary" type="button" disabled>Stop</button><button id="send" class="primary" type="submit" disabled>Send ↗</button></div></div>
+      </form>
+      <div id="toast" class="toast hidden" role="status"></div>
+    </main>
+  </div>
+
+  <dialog id="new-dialog">
+    <form method="dialog" id="new-form" class="modal-form">
+      <h2>New JCode session</h2><p class="muted">Enter an existing absolute directory on your Linux workstation.</p>
+      <label for="new-path">Working directory</label>
+      <input id="new-path" placeholder="/home/you/Documents/github/project" required>
+      <div class="modal-actions"><button type="button" id="new-cancel" class="secondary">Cancel</button><button class="primary" type="submit" id="new-create">Create session</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

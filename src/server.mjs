@@ -1,0 +1,194 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import { promises as fsp } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { JcodeAdapter } from './jcode.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const STATIC = path.join(ROOT, 'public');
+const CONTENT_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8' };
+const HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'Cache-Control': 'no-store'
+};
+const COOKIE_NAME = 'jcode_mobile_sid';
+const sha = (str) => createHash('sha256').update(str).digest();
+const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
+const bad = (message, status = 400) => Object.assign(new Error(message), { status });
+const json = (res, status, data, headers = {}) => {
+  res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...headers });
+  res.end(JSON.stringify(data));
+};
+const ID_PATTERN = /^[A-Za-z0-9_.:-]{1,160}$/;
+
+async function loadPassword(configHome) {
+  await fsp.mkdir(configHome, { recursive: true, mode: 0o700 });
+  const passFile = path.join(configHome, 'password');
+  try {
+    const password = (await fsp.readFile(passFile, 'utf8')).trim();
+    if (!password) throw bad('Password file is empty');
+    await fsp.chmod(passFile, 0o600);
+    return { password, passFile };
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const password = randomBytes(24).toString('base64url');
+  try { await fsp.writeFile(passFile, `${password}\n`, { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; return loadPassword(configHome); }
+  return { password, passFile };
+}
+
+async function bodyJson(req) {
+  const type = (req.headers['content-type'] ?? '').split(';')[0];
+  if (type !== 'application/json') throw bad('JSON request required', 415);
+  let len = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    len += chunk.length;
+    if (len > 16_384) throw bad('Request too large', 413);
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw bad('Invalid JSON'); }
+}
+
+export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1' } = {}) {
+  const { password, passFile } = await loadPassword(configHome);
+  const sessionSecret = randomBytes(32).toString('base64url');
+  const failures = new Map();
+  const events = new Set();
+
+  async function handler(req, res) {
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const route = url.pathname;
+      const method = req.method;
+      if (method === 'POST') {
+        const origin = req.headers.origin;
+        let originHost = '';
+        try { originHost = new URL(origin).host; } catch { /* fail closed */ }
+        // Tailscale Serve may preserve Host or forward the external HTTPS host.
+        const allowedHosts = [req.headers.host];
+        if (req.headers['x-forwarded-proto'] === 'https' && typeof req.headers['x-forwarded-host'] === 'string') {
+          allowedHosts.push(req.headers['x-forwarded-host']);
+        }
+        if (!originHost || !allowedHosts.includes(originHost)) throw bad('Cross-origin request denied', 403);
+      }
+      const cookie = (req.headers.cookie || '').split(';').map((x) => x.trim())
+        .find((x) => x.startsWith(COOKIE_NAME + '='))?.slice(COOKIE_NAME.length + 1);
+      const authenticated = cookie && constantMatch(cookie, sessionSecret);
+      if (route === '/api/auth' && method === 'GET') return json(res, 200, { authenticated: !!authenticated });
+      if (route === '/api/login' && method === 'POST') {
+        const ip = req.socket.remoteAddress || '';
+        const prior = failures.get(ip) || { count: 0, after: 0 };
+        if (prior.count >= 6 && Date.now() < prior.after) throw bad('Too many attempts. Retry later.', 429);
+        const body = await bodyJson(req);
+        if (typeof body.password !== 'string' || !constantMatch(body.password, password)) {
+          failures.set(ip, { count: prior.count + 1, after: Date.now() + 15 * 60_000 });
+          throw bad('Incorrect access password', 401);
+        }
+        failures.delete(ip);
+        const secure = req.headers['x-forwarded-proto'] === 'https';
+        return json(res, 200, { authenticated: true }, {
+          'Set-Cookie': `${COOKIE_NAME}=${sessionSecret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`
+        });
+      }
+      if (route === '/api/logout' && method === 'POST') return json(res, 200, { authenticated: false }, {
+        'Set-Cookie': `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`
+      });
+      if (route.startsWith('/api/')) {
+        if (!authenticated) return json(res, 401, { error: 'Sign in to your local JCode Mobile dashboard.' });
+        if (route === '/api/sessions' && method === 'GET') return json(res, 200, { sessions: await (adapter.listWithActivity ? adapter.listWithActivity() : adapter.list()) });
+        if (route === '/api/sessions' && method === 'POST') {
+          const b = await bodyJson(req);
+          if (typeof b.path !== 'string' || !path.isAbsolute(b.path) || b.path.length > 1000) throw bad('Enter an absolute working-directory path');
+          if (!(await fsp.stat(b.path).catch(() => null))?.isDirectory()) throw bad('Working directory not found');
+          return json(res, 201, { session: await adapter.start('', b.path) });
+        }
+        const m = route.match(/^\/api\/sessions\/([^/]+)\/(history|stream|send|cancel|decision|rename)$/);
+        if (!m) return json(res, 404, { error: 'Unknown API route' });
+        const id = decodeURIComponent(m[1]);
+        const op = m[2];
+        if (!ID_PATTERN.test(id)) throw bad('Invalid session ID');
+        // Authorize only known session IDs rather than passing attacker-controlled paths to SDK.
+        if (!(await adapter.list()).some(s => s.session_id === id)) throw bad('Session no longer exists; refresh the list', 404);
+        if (op === 'history' && method === 'GET') return json(res, 200, { messages: await adapter.history(id, 120) });
+        if (op === 'stream' && method === 'GET') {
+          res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
+          res.write(': connected\n\n');
+          const safeEmit = (event) => {
+            if (!res.writableEnded) {
+              const sanitized = { ev: event.ev, session_id: id };
+              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'message']) {
+                if (typeof event[field] === 'string') sanitized[field] = event[field].slice(0, 24_000);
+              }
+              try {
+                res.write(`data: ${JSON.stringify(sanitized)}\n\n`);
+                if (event.ev === 'stream_error') res.end(); // EventSource reconnects
+              } catch { /* disconnected */ }
+            }
+          };
+          const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, 20_000);
+          let release = () => {};
+          const close = () => { clearInterval(heartbeat); release(); events.delete(close); };
+          events.add(close);
+          res.on('close', close);
+          release = await adapter.listen(id, safeEmit);
+          if (res.destroyed || res.writableEnded) close();
+          return;
+        }
+        if (method !== 'POST') throw bad('Method not allowed', 405);
+        if (op === 'cancel') { await adapter.cancel(id); return json(res, 200, { ok: true }); }
+        const b = await bodyJson(req);
+        if (op === 'send') {
+          if (typeof b.prompt !== 'string' || !b.prompt.trim() || b.prompt.length > 15_000) throw bad('Prompt must be 1–15,000 characters');
+          await adapter.send(id, b.prompt.trim());
+        } else if (op === 'decision') {
+          if (!['allow', 'deny'].includes(b.decision) || typeof b.request_id !== 'string' || b.request_id.length > 150) throw bad('Invalid decision');
+          await adapter.decision(id, b.request_id, b.decision);
+        } else if (op === 'rename') {
+          if (typeof b.title !== 'string' || b.title.trim().length < 1 || b.title.length > 100) throw bad('Title must be 1–100 characters');
+          await adapter.rename(id, b.title.trim());
+        } else throw bad('Unknown operation', 404);
+        return json(res, 200, { ok: true });
+      }
+      if (method !== 'GET' && method !== 'HEAD') throw bad('Method not allowed', 405);
+      // No user-controlled arbitrary file reads. Only a fixed public allowlist.
+      const publicFiles = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/manifest.json': 'manifest.json', '/icon.svg': 'icon.svg' };
+      const file = publicFiles[route];
+      if (!file) throw bad('Not found', 404);
+      const bytes = await fsp.readFile(path.join(STATIC, file));
+      res.writeHead(200, { ...HEADERS, 'Content-Type': CONTENT_TYPES[path.extname(file)] });
+      if (method === 'HEAD') return res.end();
+      res.end(bytes);
+    } catch (error) {
+      if (res.headersSent) { if (!res.writableEnded) res.end(); return; }
+      const status = Number.isInteger(error.status) ? error.status : 502;
+      // Avoid dumping local socket/credential paths into mobile UI.
+      json(res, status, { error: status === 502 ? 'JCode bridge is unavailable or incompatible. Check jcode api-bridge on your laptop.' : error.message });
+    }
+  }
+  const server = http.createServer(handler);
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
+  return { server, passFile, address: server.address(), close: () => new Promise((resolve) => {
+    for (const close of events) close();
+    Promise.resolve(adapter.close?.()).finally(() => server.close(resolve));
+  }) };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.JCODE_MOBILE_PORT || 4173);
+  createApp({ port }).then(({ address, passFile }) => {
+    console.log(`JCode Mobile: http://127.0.0.1:${address.port}`);
+    console.log(`Access password (owner-only file): ${passFile}`);
+    console.log(`Display password locally with: cat '${passFile}'`);
+    console.log('Connect JCode with: jcode api-bridge');
+    console.log('To access from Android use Tailscale Serve (not Funnel): tailscale serve 4173');
+  }).catch((error) => { console.error(error.message); process.exitCode = 1; });
+}
