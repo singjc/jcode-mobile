@@ -399,6 +399,11 @@ function normalizeThoughtMarkup(content, role = '') {
   let contentLines = 0;
   const cleaned = lines.map((line) => {
     const trimmed = line.trim();
+    const escapedBold = trimmed.match(/^\*[\u2060-\u206f]*\\\*\\\*(.*?)\\\*\\\*[\u2060-\u206f]*\*$/);
+    if (escapedBold) {
+      thoughtLines++;
+      return escapedBold[1].trim();
+    }
     const startsThought = trimmed.startsWith('\\');
     const endsThought = trimmed.endsWith('\\');
     if (!startsThought || !endsThought) {

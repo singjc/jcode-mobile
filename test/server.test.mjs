@@ -206,6 +206,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /markdown-table-wrap/);
     assert.match(script, /markdown-content/);
     assert.match(script, /function normalizeThoughtMarkup/);
+    assert.match(script, /escapedBold/);
     assert.match(script, /JCode · Working note/);
     assert.match(script, /isToolRole/);
     assert.match(script, /previous\?\.classList\.contains\('assistant'\)/);
