@@ -147,8 +147,10 @@ export class JcodeAdapter {
     });
   }
   persistedActivity(session) {
+    const sessionValue = String(session?.status ?? '').trim().toLowerCase();
     const hasSwarmStatus = typeof session?.swarm_status === 'string' && session.swarm_status.trim();
     const value = String(hasSwarmStatus ? session.swarm_status : session?.status ?? '').trim().toLowerCase();
+    if (hasSwarmStatus && /run|working|busy|active|thinking|execut|processing|in[._ -]?progress/.test(value) && /idle|done|completed|finished|ready|stopped/.test(sessionValue)) return 'background';
     if (!hasSwarmStatus && /idle|done|completed|finished|ready|stopped/.test(value)) return null;
     if (/background|waiting[._ -]+for[._ -]+background/.test(value)) return 'background';
     if (/run|working|busy|active|thinking|execut|processing|in[._ -]?progress/.test(value)) return 'running';

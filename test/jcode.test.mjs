@@ -188,16 +188,19 @@ test('keeps a session in Background state until every background task completes'
 
 test('uses persisted swarm activity when discovery emits attachment status', async () => {
   const sessions = [
-    { session_id: 'swarm-running', status: 'idle', swarm_status: 'running' },
+    { session_id: 'swarm-background', status: 'idle', swarm_status: 'running' },
+    { session_id: 'swarm-active', status: 'running', swarm_status: 'running' },
     { session_id: 'swarm-ready', status: 'idle', swarm_status: 'ready' }
   ];
   const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async () => sessions }) });
   await adapter.listWithActivity();
-  adapter.observe({ ev: 'session_status', session_id: 'swarm-running', status: 'attached' }, 'global');
+  adapter.observe({ ev: 'session_status', session_id: 'swarm-background', status: 'attached' }, 'global');
+  adapter.observe({ ev: 'session_status', session_id: 'swarm-active', status: 'attached' }, 'global');
   adapter.observe({ ev: 'session_status', session_id: 'swarm-ready', status: 'attached' }, 'global');
   const listed = await adapter.listWithActivity();
-  assert.equal(listed.find((s) => s.session_id === 'swarm-running').live_status, 'running');
-  assert.equal(listed.find((s) => s.session_id === 'swarm-running').activity_source, 'session');
+  assert.equal(listed.find((s) => s.session_id === 'swarm-background').live_status, 'background');
+  assert.equal(listed.find((s) => s.session_id === 'swarm-background').activity_source, 'session');
+  assert.equal(listed.find((s) => s.session_id === 'swarm-active').live_status, 'running');
   assert.equal(listed.find((s) => s.session_id === 'swarm-ready').live_status, 'idle');
 });
 

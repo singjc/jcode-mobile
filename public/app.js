@@ -230,9 +230,11 @@ function renderSessions() {
     .map(x => x.s);
   $('stat-total').textContent = String(state.sessions.length);
   $('stat-connected').textContent = presenceSupported() ? String(state.sessions.filter(connected).length) : '—';
-  $('stat-running').textContent = String(state.sessions.filter(s => working(s)).length);
+  const workingCount = state.sessions.filter(s => status(s) === 'running').length;
+  const backgroundCount = state.sessions.filter(s => status(s) === 'background').length;
+  $('stat-running').textContent = String(workingCount);
   $('stat-other').textContent = String(state.sessions.filter(s => status(s) === 'approval').length);
-  $('filter-summary').textContent = ({ all: 'All saved sessions', connected: 'Sessions with a user attached', running: 'Working or waiting for background tasks', approval: 'Sessions needing review' })[mode];
+  $('filter-summary').textContent = ({ all: 'All saved sessions', connected: 'Sessions with a user attached', running: `Working: ${workingCount} · Background: ${backgroundCount}`, approval: 'Sessions needing review' })[mode];
   document.querySelectorAll('.filter-btn').forEach(button => {
     const active = button.dataset.filter === mode;
     button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
@@ -245,7 +247,7 @@ function renderSessions() {
     if (session.parent_session_id) relatedCounts.set(session.parent_session_id, (relatedCounts.get(session.parent_session_id) || 0) + 1);
   }
   if (!sessions.length) {
-    list.append(el('p','placeholder',mode === 'connected' ? 'No connected sessions reported. Try All, or check whether your JCode build reports user_connected.' : mode === 'running' ? 'No sessions are working right now.' : mode === 'approval' ? 'No sessions need review right now.' : 'No matching sessions.'));
+    list.append(el('p','placeholder',mode === 'connected' ? 'No connected sessions reported. Try All, or check whether your JCode build reports user_connected.' : mode === 'running' ? 'No foreground work is active. Background sessions are shown as Background.' : mode === 'approval' ? 'No sessions need review right now.' : 'No matching sessions.'));
     return;
   }
   for (const s of sessions) {

@@ -217,6 +217,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /backgroundTasks/);
     assert.match(script, /backgroundDetail/);
     assert.match(script, /function working/);
+    assert.match(script, /workingCount/);
     assert.match(script, /updated_at_ms/);
     assert.match(script, /last_active_at_ms/);
     assert.match(script, /history\.pushState/);
