@@ -71,26 +71,6 @@
         <button class="icon-btn" id="rename" title="Rename session" aria-label="Rename session" disabled>✎</button>
       </header>
       <div id="activity-banner" class="activity-banner hidden" role="status" aria-live="polite"><span class="activity-dot" aria-hidden="true"></span><strong id="activity-text">Done</strong><span id="activity-detail">Waiting for a prompt</span></div>
-      <details id="usage-panel" class="usage-panel hidden">
-        <summary><span>Model usage</span><span id="usage-summary" class="muted">Choose a session</span></summary>
-        <div class="usage-grid">
-          <div><span>Model</span><strong id="usage-model">Not available</strong></div>
-          <div><span>Tokens observed</span><strong id="usage-tokens">Not available</strong></div>
-          <div><span>Model routes</span><strong id="usage-routes">Not available</strong></div>
-          <div><span>Tracked turns</span><strong id="usage-turns">Not available</strong></div>
-          <div class="usage-wide"><span>Limits</span><strong id="usage-limits">Not reported by bridge</strong></div>
-        </div>
-      </details>
-      <details id="model-controls" class="model-controls hidden">
-        <summary><span>Model &amp; effort</span><span id="model-controls-summary" class="muted">Choose a session</span></summary>
-        <div class="model-controls-grid">
-          <label class="model-search-field">Search models, providers, or accounts<input id="model-filter" type="search" placeholder="Filter available models" autocomplete="off" disabled></label>
-          <label>Model / provider<select id="model-select" disabled><option value="">Not available</option></select></label>
-          <label>Reasoning effort<select id="effort-select" disabled><option value="">Not available</option></select></label>
-          <p id="model-controls-note" class="model-controls-note">Settings apply to the next turn.</p>
-          <p id="model-account-note" class="model-account-note" aria-live="polite">Provider accounts are not reported yet.</p>
-        </div>
-      </details>
       <div class="transcript" id="transcript" aria-live="polite">
         <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p><span class="empty-tip">Your conversation will appear here</span></div>
       </div>
@@ -98,7 +78,32 @@
       <form id="composer" class="composer disabled-composer">
         <div id="attachment-list" class="attachment-list" aria-live="polite"></div>
         <textarea id="prompt" rows="1" placeholder="Message JCode…" aria-label="Message JCode" disabled></textarea>
-        <div class="composer-actions"><label class="attach-button" for="file-upload" title="Attach images or files"><span aria-hidden="true">＋</span><span>Attach</span><input id="file-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,.pdf,.txt,.md,.json,.csv,.zip" multiple disabled></label><span class="composer-hint">Enter to send · Shift+Enter for a new line</span><div class="composer-buttons"><button id="stop" class="secondary" type="button" disabled>Stop</button><button id="send" class="primary" type="submit" disabled>Send ↗</button></div></div>
+        <div class="composer-actions">
+          <div class="composer-controls">
+            <details id="usage-panel" class="usage-panel hidden">
+              <summary><span>Usage</span><span id="usage-summary" class="muted">Choose a session</span></summary>
+              <div class="usage-grid">
+                <div><span>Model</span><strong id="usage-model">Not available</strong></div>
+                <div><span>Tokens observed</span><strong id="usage-tokens">Not available</strong></div>
+                <div><span>Model routes</span><strong id="usage-routes">Not available</strong></div>
+                <div><span>Tracked turns</span><strong id="usage-turns">Not available</strong></div>
+                <div class="usage-wide"><span>Limits</span><strong id="usage-limits">Not reported by bridge</strong></div>
+              </div>
+            </details>
+            <details id="model-controls" class="model-controls hidden">
+              <summary><span>Model</span><span id="model-controls-summary" class="muted">Choose a session</span></summary>
+              <div class="model-controls-grid">
+                <label class="model-search-field">Search models, providers, or accounts<input id="model-filter" type="search" placeholder="Filter available models" autocomplete="off" disabled></label>
+                <label>Model / provider<select id="model-select" disabled><option value="">Not available</option></select></label>
+                <label>Reasoning effort<select id="effort-select" disabled><option value="">Not available</option></select></label>
+                <p id="model-controls-note" class="model-controls-note">Settings apply to the next turn.</p>
+                <p id="model-account-note" class="model-account-note" aria-live="polite">Provider accounts are not reported yet.</p>
+              </div>
+            </details>
+            <label class="attach-button" for="file-upload" title="Attach images or files"><span aria-hidden="true">＋</span><span>Attach</span><input id="file-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,.pdf,.txt,.md,.json,.csv,.zip" multiple disabled></label>
+          </div>
+          <span class="composer-hint">Enter to send · Shift+Enter for a new line</span><div class="composer-buttons"><button id="stop" class="secondary" type="button" disabled>Stop</button><button id="send" class="primary" type="submit" disabled>Send ↗</button></div>
+        </div>
       </form>
       <div id="toast" class="toast hidden" role="status"></div>
     </main>

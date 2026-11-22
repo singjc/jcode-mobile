@@ -197,6 +197,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /model-controls/);
     assert.match(html, /model-filter/);
     assert.match(html, /model-account-note/);
+    assert.match(html, /composer-controls/);
     assert.match(html, /model-select/);
     assert.match(html, /effort-select/);
     assert.match(html, /id="file-upload"/);
@@ -249,6 +250,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.model-controls/);
     assert.match(style, /\.model-search-field/);
     assert.match(style, /\.model-account-note/);
+    assert.match(style, /\.composer-controls/);
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);
     assert.match(style, /\.attach-button/);
