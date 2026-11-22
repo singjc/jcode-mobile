@@ -65,14 +65,25 @@ export class JcodeAdapter {
         ? { ...s, user_connected: this.presenceBaseline.get(s.session_id) }
         : s;
       const observation = this.observed.get(normalized.session_id);
-      if (!observation) return { ...normalized, activity_state: 'unknown', activity_source: 'none' };
+      const persisted = this.persistedActivity(normalized);
+      if (!observation) {
+        return persisted
+          ? { ...normalized, live_status: persisted, activity_state: persisted, activity_source: 'session' }
+          : { ...normalized, activity_state: 'unknown', activity_source: 'none' };
+      }
       const stale = Date.now() - observation.at > 120_000;
+      const observedStatus = /^(attached|detached|connecting|disconnected)$/i.test(observation.status) ? null : observation.status;
+      const liveStatus = stale ? null : observedStatus;
+      if (!liveStatus && persisted) {
+        return { ...normalized, live_status: persisted, live_observed_at: observation.at, live_status_stale: stale, activity_state: persisted, activity_source: 'session' };
+      }
+      if (!liveStatus) return { ...normalized, live_status: 'unknown', live_observed_at: observation.at, live_status_stale: stale, activity_state: 'unknown', activity_source: 'event' };
       return {
         ...normalized,
-        live_status: stale ? 'unknown' : observation.status,
+        live_status: liveStatus,
         live_observed_at: observation.at,
-        live_status_stale: stale,
-        activity_state: stale ? 'unknown' : observation.status,
+        live_status_stale: false,
+        activity_state: liveStatus,
         activity_source: 'event'
       };
     });
@@ -135,6 +146,15 @@ export class JcodeAdapter {
       };
     });
   }
+  persistedActivity(session) {
+    const hasSwarmStatus = typeof session?.swarm_status === 'string' && session.swarm_status.trim();
+    const value = String(hasSwarmStatus ? session.swarm_status : session?.status ?? '').trim().toLowerCase();
+    if (!hasSwarmStatus && /idle|done|completed|finished|ready|stopped/.test(value)) return null;
+    if (/background|waiting[._ -]+for[._ -]+background/.test(value)) return 'background';
+    if (/run|working|busy|active|thinking|execut|processing|in[._ -]?progress/.test(value)) return 'running';
+    if (/idle|done|completed|finished|ready|stopped/.test(value)) return 'idle';
+    return null;
+  }
   observe(event, source = 'session') {
     if (typeof event?.session_id !== 'string' || !event.session_id) return;
     let activity;
@@ -171,6 +191,7 @@ export class JcodeAdapter {
       const previous = this.observed.get(event.session_id)?.status;
       activity = tasks.size ? 'background' : (previous === 'background' ? 'idle' : previous || 'idle');
     } else if (event.ev === 'session_status' && typeof event.status === 'string') {
+      if (/^(attached|detached|connecting|disconnected)$/i.test(event.status)) return;
       activity = this.hasBackground(event.session_id) && /idle|done|ready|waiting/i.test(event.status) ? 'background' : event.status;
     } else if (event.ev === 'permission_request') activity = 'approval';
     else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta'].includes(event.ev)) activity = 'running';

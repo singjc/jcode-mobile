@@ -186,6 +186,21 @@ test('keeps a session in Background state until every background task completes'
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
 
+test('uses persisted swarm activity when discovery emits attachment status', async () => {
+  const sessions = [
+    { session_id: 'swarm-running', status: 'idle', swarm_status: 'running' },
+    { session_id: 'swarm-ready', status: 'idle', swarm_status: 'ready' }
+  ];
+  const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async () => sessions }) });
+  await adapter.listWithActivity();
+  adapter.observe({ ev: 'session_status', session_id: 'swarm-running', status: 'attached' }, 'global');
+  adapter.observe({ ev: 'session_status', session_id: 'swarm-ready', status: 'attached' }, 'global');
+  const listed = await adapter.listWithActivity();
+  assert.equal(listed.find((s) => s.session_id === 'swarm-running').live_status, 'running');
+  assert.equal(listed.find((s) => s.session_id === 'swarm-running').activity_source, 'session');
+  assert.equal(listed.find((s) => s.session_id === 'swarm-ready').live_status, 'idle');
+});
+
 test('observes activity for sessions that are not open in the mobile UI', async () => {
   const sessions = [
     { session_id: 'desktop-1', status: 'idle', user_connected: true },
