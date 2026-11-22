@@ -12,6 +12,7 @@ export class JcodeAdapter {
     this.usage = new Map();
     this.selected = new Map();
     this.background = new Map();
+    this.activityDetails = new Map();
     this.globalWatcher = null;
     this.globalUnsupported = false;
     this.presenceBaseline = new Map();
@@ -25,6 +26,7 @@ export class JcodeAdapter {
         this.usage.clear();
         this.selected.clear();
         this.background.clear();
+        this.activityDetails.clear();
         return client;
       })
         .finally(() => { this.connecting = null; });
@@ -68,23 +70,24 @@ export class JcodeAdapter {
       const persisted = this.persistedActivity(normalized);
       if (!observation) {
         return persisted
-          ? { ...normalized, live_status: persisted, activity_state: persisted, activity_source: 'session' }
+          ? { ...normalized, live_status: persisted, activity_state: persisted, activity_source: 'session', activity_detail: this.activityDetail(normalized, persisted) }
           : { ...normalized, activity_state: 'unknown', activity_source: 'none' };
       }
       const stale = Date.now() - observation.at > 120_000;
       const observedStatus = /^(attached|detached|connecting|disconnected)$/i.test(observation.status) ? null : observation.status;
       const liveStatus = stale ? null : observedStatus;
       if (!liveStatus && persisted) {
-        return { ...normalized, live_status: persisted, live_observed_at: observation.at, live_status_stale: stale, activity_state: persisted, activity_source: 'session' };
+        return { ...normalized, live_status: persisted, live_observed_at: observation.at, live_status_stale: stale, activity_state: persisted, activity_source: 'session', activity_detail: this.activityDetail(normalized, persisted) };
       }
-      if (!liveStatus) return { ...normalized, live_status: 'unknown', live_observed_at: observation.at, live_status_stale: stale, activity_state: 'unknown', activity_source: 'event' };
+      if (!liveStatus) return { ...normalized, live_status: 'unknown', live_observed_at: observation.at, live_status_stale: stale, activity_state: 'unknown', activity_source: 'event', activity_detail: this.activityDetail(normalized, 'unknown') };
       return {
         ...normalized,
         live_status: liveStatus,
         live_observed_at: observation.at,
         live_status_stale: false,
         activity_state: liveStatus,
-        activity_source: 'event'
+        activity_source: 'event',
+        activity_detail: this.activityDetail(normalized, liveStatus)
       };
     });
   }
@@ -157,6 +160,28 @@ export class JcodeAdapter {
     if (/idle|done|completed|finished|ready|stopped/.test(value)) return 'idle';
     return null;
   }
+  activityDetail(session, activity) {
+    const detail = this.activityDetails.get(session.session_id)?.text;
+    if (detail) return detail;
+    if (activity === 'background') return this.backgroundDescription(session.session_id);
+    if (activity === 'approval') return 'Waiting for permission';
+    return null;
+  }
+  backgroundDescription(id) {
+    const tasks = this.background.get(id);
+    if (!tasks?.size) return 'Background work is active; the bridge did not report a task name.';
+    const task = [...tasks.values()][0];
+    return ['Waiting for', task.label, task.summary, Number.isFinite(task.percent) ? `${task.percent}%` : 'in progress']
+      .filter(Boolean).join(': ').slice(0, 300);
+  }
+  statusDetail(value) {
+    const text = String(value ?? '').trim().toLowerCase();
+    if (/permission|approval|input.required|waiting.for.user/.test(text)) return 'Waiting for permission';
+    if (/background|waiting[._ -]+for[._ -]+background/.test(text)) return 'Waiting for background work';
+    if (/queued|pending|not.started|waiting[._ -]+to[._ -]+start/.test(text)) return 'Waiting to start';
+    if (/input|prompt/.test(text)) return 'Waiting for input';
+    return null;
+  }
   observe(event, source = 'session') {
     if (typeof event?.session_id !== 'string' || !event.session_id) return;
     let activity;
@@ -190,14 +215,37 @@ export class JcodeAdapter {
       else tasks.set(event.task_id, { label: event.label, summary: event.summary, percent: event.percent });
       if (tasks.size) this.background.set(event.session_id, tasks);
       else this.background.delete(event.session_id);
+      if (tasks.size) this.activityDetails.set(event.session_id, { text: this.backgroundDescription(event.session_id), at: Date.now() });
+      else this.activityDetails.delete(event.session_id);
       const previous = this.observed.get(event.session_id)?.status;
       activity = tasks.size ? 'background' : (previous === 'background' ? 'idle' : previous || 'idle');
     } else if (event.ev === 'session_status' && typeof event.status === 'string') {
       if (/^(attached|detached|connecting|disconnected)$/i.test(event.status)) return;
+      const detail = this.statusDetail(event.status);
+      if (detail && !this.background.has(event.session_id)) this.activityDetails.set(event.session_id, { text: detail, at: Date.now() });
       activity = this.hasBackground(event.session_id) && /idle|done|ready|waiting/i.test(event.status) ? 'background' : event.status;
-    } else if (event.ev === 'permission_request') activity = 'approval';
-    else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta'].includes(event.ev)) activity = 'running';
-    else if (event.ev === 'turn_done') activity = this.hasBackground(event.session_id) ? 'background' : 'idle';
+    } else if (event.ev === 'permission_request') {
+      const description = typeof event.description === 'string' ? event.description.trim().slice(0, 240) : '';
+      this.activityDetails.set(event.session_id, { text: description ? `Waiting for permission: ${description}` : 'Waiting for permission', at: Date.now() });
+      activity = 'approval';
+    } else if (event.ev === 'background_tool_result') {
+      if (event.moved === false) {
+        this.activityDetails.delete(event.session_id);
+        activity = this.hasBackground(event.session_id) ? 'background' : 'idle';
+      } else {
+        const toolName = typeof event.tool_name === 'string' ? event.tool_name.trim().slice(0, 120) : 'background tool';
+        this.activityDetails.set(event.session_id, { text: `Waiting for ${toolName} result`, at: Date.now() });
+        activity = 'background';
+      }
+    } else if (event.ev === 'wake_requested') {
+      const reason = typeof event.reason === 'string' ? event.reason.trim().slice(0, 240) : '';
+      this.activityDetails.set(event.session_id, { text: reason ? `Waking up: ${reason}` : 'Waking up', at: Date.now() });
+      activity = 'background';
+    } else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta'].includes(event.ev)) activity = 'running';
+    else if (event.ev === 'turn_done') {
+      if (!this.hasBackground(event.session_id)) this.activityDetails.delete(event.session_id);
+      activity = this.hasBackground(event.session_id) ? 'background' : 'idle';
+    }
     if (activity) this.observed.set(event.session_id, { status: activity, at: Date.now() });
   }
   hasBackground(id) { return (this.background.get(id)?.size || 0) > 0; }
@@ -359,5 +407,6 @@ export class JcodeAdapter {
     this.usage.clear();
     this.selected.clear();
     this.background.clear();
+    this.activityDetails.clear();
   }
 }

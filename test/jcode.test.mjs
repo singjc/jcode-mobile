@@ -168,8 +168,10 @@ test('distinguishes attached user sessions from agent activity, without guessing
   const running = await adapter.listWithActivity();
   assert.equal(running[0].live_status, 'running');
   assert.equal(running[0].user_connected, true);
-  adapter.observe({ ev: 'permission_request', session_id: 'open-1' });
-  assert.equal((await adapter.listWithActivity())[0].live_status, 'approval');
+  adapter.observe({ ev: 'permission_request', session_id: 'open-1', description: 'Approve running tests' });
+  const review = await adapter.listWithActivity();
+  assert.equal(review[0].live_status, 'approval');
+  assert.equal(review[0].activity_detail, 'Waiting for permission: Approve running tests');
   adapter.observe({ ev: 'turn_done', session_id: 'open-1' });
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
@@ -181,7 +183,9 @@ test('keeps a session in Background state until every background task completes'
   adapter.observe({ ev: 'background_progress', session_id: 'background-1', task_id: 'task-1', label: 'Tests', summary: 'Running tests', percent: 42 });
   adapter.observe({ ev: 'session_status', session_id: 'background-1', status: 'idle' });
   adapter.observe({ ev: 'turn_done', session_id: 'background-1' });
-  assert.equal((await adapter.listWithActivity())[0].live_status, 'background');
+  const background = (await adapter.listWithActivity())[0];
+  assert.equal(background.live_status, 'background');
+  assert.equal(background.activity_detail, 'Waiting for: Tests: Running tests: 42%');
   adapter.observe({ ev: 'background_progress', session_id: 'background-1', task_id: 'task-1', label: 'Tests', summary: 'Tests complete', percent: 100, done: true });
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
@@ -199,6 +203,7 @@ test('uses persisted swarm activity when discovery emits attachment status', asy
   adapter.observe({ ev: 'session_status', session_id: 'swarm-ready', status: 'attached' }, 'global');
   const listed = await adapter.listWithActivity();
   assert.equal(listed.find((s) => s.session_id === 'swarm-background').live_status, 'background');
+  assert.equal(listed.find((s) => s.session_id === 'swarm-background').activity_detail, 'Background work is active; the bridge did not report a task name.');
   assert.equal(listed.find((s) => s.session_id === 'swarm-background').activity_source, 'session');
   assert.equal(listed.find((s) => s.session_id === 'swarm-active').live_status, 'running');
   assert.equal(listed.find((s) => s.session_id === 'swarm-ready').live_status, 'idle');

@@ -109,6 +109,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .session-details strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .session-details small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .session-details .session-meta { color: #71809f; font-size: 9px; }
+.session-details .session-activity-detail { color: #bca7ff; font-size: 9px; }
 .session-time { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .connected-label { color: var(--good); font-size: 9px; font-weight: 700; }
 .state-badge, .status-pill { display: inline-flex; align-items: center; border-radius: 999px; white-space: nowrap; font-size: 10px; font-weight: 700; }

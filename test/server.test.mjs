@@ -216,6 +216,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /function relationLabel/);
     assert.match(script, /backgroundTasks/);
     assert.match(script, /backgroundDetail/);
+    assert.match(script, /backgroundReason/);
+    assert.match(script, /activity_detail/);
     assert.match(script, /function working/);
     assert.match(script, /workingCount/);
     assert.match(script, /updated_at_ms/);
@@ -235,6 +237,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.usage-panel/);
     assert.match(style, /\.session-meta/);
     assert.match(style, /\.state-badge\.background/);
+    assert.match(style, /\.session-activity-detail/);
     assert.match(style, /\.activity-background/);
     assert.match(style, /\.model-controls/);
     assert.match(style, /overflow-anchor: none/);
