@@ -139,8 +139,29 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .message.assistant { align-self: flex-start; }
 .who { padding: 0 4px; color: var(--muted); font-size: 10px; font-weight: 700; }
 .bubble { padding: 13px 16px; border: 1px solid var(--line); border-radius: 17px; color: #e5e7eb; background: var(--panel); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.markdown-content { white-space: normal; }
+.markdown-content > :first-child { margin-top: 0; }
+.markdown-content > :last-child { margin-bottom: 0; }
+.markdown-content p { margin: 0 0 12px; }
+.markdown-content h1, .markdown-content h2, .markdown-content h3, .markdown-content h4, .markdown-content h5, .markdown-content h6 { margin: 16px 0 8px; line-height: 1.25; }
+.markdown-content h1 { font-size: 1.35em; }
+.markdown-content h2 { font-size: 1.2em; }
+.markdown-content h3, .markdown-content h4, .markdown-content h5, .markdown-content h6 { font-size: 1.05em; }
+.markdown-content ul, .markdown-content ol { margin: 4px 0 12px; padding-left: 23px; }
+.markdown-content li { padding-left: 3px; margin: 4px 0; }
+.markdown-content blockquote { margin: 10px 0; padding: 2px 0 2px 12px; border-left: 3px solid #6576b6; color: #c2cbe0; }
+.markdown-content code.inline-code { padding: 2px 5px; border: 1px solid #4a5274; border-radius: 5px; color: #ddd6fe; background: #292b48; font-size: .9em; }
+.markdown-content pre.markdown-code { margin: 12px 0; padding: 12px 14px; overflow-x: auto; border: 1px solid #354363; border-radius: 10px; color: #dbeafe; background: #0b1221; white-space: pre; }
+.markdown-content pre.markdown-code code { font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.markdown-content a { color: #b7c7ff; text-decoration: underline; text-underline-offset: 2px; }
 .message.user .bubble { border-color: #465398; border-bottom-right-radius: 6px; color: #eef2ff; background: #303b70; }
 .message.assistant .bubble { border-bottom-left-radius: 6px; }
+.message.thought .who { color: #9da9c5; }
+.message.thought .bubble { border: 1px dashed #65708f; border-bottom-left-radius: 10px; color: #b8c1d8; background: #111827; font-style: italic; }
+.message.tool { max-width: min(760px, 92%); }
+.message.tool details { border: 1px dashed #53627f; border-radius: 13px; color: #b8c5df; background: #101a2c; }
+.message.tool summary { padding: 11px 13px; cursor: pointer; font-size: 12px; font-weight: 700; }
+.message.tool .bubble { border: 0; border-top: 1px dashed #53627f; border-radius: 0 0 13px 13px; color: #aebbd4; background: transparent; font-size: 12px; }
 .markdown-content { white-space: normal; }
 .markdown-content p { margin: 0 0 12px; }
 .markdown-content p:last-child { margin-bottom: 0; }
@@ -224,10 +245,10 @@ dialog::backdrop { background: #02040aaa; backdrop-filter: blur(5px); }
   .chat-heading p { max-width: 42vw; font-size: 10px; }
   .status-pill { padding: 5px 8px; font-size: 9px; }
   .usage-panel { width:calc(100% - 20px); margin-top:8px; }
-  .usage-grid { grid-template-columns:repeat(2,1fr); }
   .model-controls { width:calc(100% - 20px); }
   .model-controls-grid { grid-template-columns:1fr; }
   .model-controls-note { grid-column:auto; }
+  .usage-grid { grid-template-columns:repeat(2,1fr); }
   .transcript { gap: 17px; padding: 20px 12px 12px; }
   .message, .tool-live { max-width: 94%; }
   .bubble { padding: 11px 13px; font-size: 13px; }

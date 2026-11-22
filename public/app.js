@@ -32,11 +32,15 @@ function relationLabel(s, counts) {
   return count > 1 ? `Related task group · ${count} sessions` : 'Separate transcript';
 }
 function status(s) {
-  const x = String(s?.live_status ?? s?.status ?? '').trim().toLowerCase();
+  const fields = ['live_status', 'status', 'state', 'activity', 'phase', 'turn_status', 'agent_status'];
+  const values = fields.map((field) => s?.[field]).filter((value) => value !== undefined && value !== null).map((value) => String(value).trim().toLowerCase());
+  const x = values.join(' ');
+  const workingFlag = ['working', 'running', 'busy', 'active', 'is_working', 'is_running', 'generating', 'processing', 'streaming', 'turn_active']
+    .some((field) => s?.[field] === true);
   if (/permission|approval|input.required|waiting.for.user/.test(x)) return 'approval';
   if (/background|waiting[._ -]+for[._ -]+background/.test(x)) return 'background';
-  if (/run|working|busy|stream|generat|execut|active|thinking|in.progress/.test(x)) return 'running';
-  if (/^(idle|done|completed|finished|ready|stopped)$/.test(x)) return 'idle';
+  if (workingFlag || /\b(run|running|work|working|busy|stream|streaming|generat|execut|active|thinking|processing|responding|pending|queued|in[._ -]?progress|continuing)\b/.test(x)) return 'running';
+  if (/\b(idle|done|completed|finished|ready|stopped|disconnected|closed)\b/.test(x)) return 'idle';
   return 'unknown';
 }
 function working(s) { return ['running', 'background'].includes(status(s)); }
@@ -139,8 +143,7 @@ function settingsBusy() { return ['thinking', 'working', 'tool', 'review', 'reco
 function updateSettingsAvailability() {
   const settings = state.settings;
   if (!$('model-select')) return;
-  const hasModels = Array.isArray(settings?.models) && settings.models.length > 0;
-  $('model-select').disabled = !settings?.supports_model || (!hasModels && !settings?.current_model) || settingsBusy();
+  $('model-select').disabled = !settings?.supports_model || settingsBusy();
   $('effort-select').disabled = !settings?.supports_effort || settingsBusy();
 }
 function renderSettings(settings) {
@@ -383,8 +386,34 @@ function renderMarkdown(target, markdown) {
   }
   flushParagraph();
 }
+function isAssistantRole(role) {
+  return /^(assistant|assistant_message|model|jcode)$/i.test(String(role || ''));
+}
+function isToolRole(role) {
+  return /^(tool|tool_result|tool_output)$/i.test(String(role || ''));
+}
+function normalizeThoughtMarkup(content, role = '') {
+  const raw = String(content ?? '');
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  let thoughtLines = 0;
+  let contentLines = 0;
+  const cleaned = lines.map((line) => {
+    const startsThought = /^\s*\\+/.test(line);
+    const endsThought = /\\+\s*$/.test(line);
+    if (!startsThought || !endsThought) {
+      if (line.trim()) contentLines++;
+      return line;
+    }
+    const cleanedLine = line.replace(/\\+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!cleanedLine) return line;
+    thoughtLines++;
+    return cleanedLine;
+  });
+  const thoughtRole = /^(thought|thinking|reasoning|analysis|jcode_thought|assistant_thought)$/i.test(String(role || ''));
+  return { content: cleaned.join('\n'), thought: thoughtRole || (thoughtLines > 0 && contentLines === 0) };
+}
 function setBubbleContent(body, role, content) {
-  if (role === 'assistant') renderMarkdown(body, content);
+  if (isAssistantRole(role)) renderMarkdown(body, normalizeThoughtMarkup(content, role).content);
   else body.textContent = content;
 }
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
@@ -408,10 +437,14 @@ function appendFigures(target, images) {
   }
 }
 function bubble(role, content, live = false, scrollMode = 'near') {
-  content = String(content ?? '');
+  const normalizedRole = String(role || '').toLowerCase();
+  const isAssistant = isAssistantRole(role);
+  const isTool = isToolRole(role);
+  const thought = normalizeThoughtMarkup(content, role);
+  content = thought.content;
   const shouldScroll = scrollMode === 'force' || (scrollMode === 'near' && transcriptNearBottom());
   const previous = $('transcript').lastElementChild;
-  if (!live && role === 'assistant' && previous?.classList.contains('assistant') && !previous.querySelector('.live-tag')) {
+  if (!live && isAssistant && previous?.classList.contains('assistant') && previous.classList.contains('thought') === thought.thought && !previous.querySelector('.live-tag')) {
     const body = previous.querySelector('.bubble');
     const combined = previous.dataset.content ? `${previous.dataset.content}\n\n${content}` : content;
     previous.dataset.content = combined;
@@ -419,13 +452,13 @@ function bubble(role, content, live = false, scrollMode = 'near') {
     if (shouldScroll) scrollTranscript();
     return previous;
   }
-  const item = el('article', 'message ' + (role === 'user' ? 'user' : role === 'tool' ? 'tool' : 'assistant'));
-  if (role === 'tool') {
-    const details = el('details'); details.append(el('summary', '', 'Tool output'));
+  const item = el('article', 'message ' + (normalizedRole === 'user' ? 'user' : isTool ? 'tool' : `assistant${thought.thought ? ' thought' : ''}`));
+  if (isTool) {
+    const details = el('details', 'tool-message'); details.append(el('summary', '', 'Tool output'));
     details.append(el('div', 'bubble', content)); item.append(details);
   } else {
-    item.append(el('span', 'who', role === 'user' ? 'You' : 'JCode'));
-    const body = el('div', role === 'assistant' ? 'bubble markdown-content' : 'bubble');
+    item.append(el('span', 'who', normalizedRole === 'user' ? 'You' : thought.thought ? 'JCode · Working note' : 'JCode'));
+    const body = el('div', isAssistant ? 'bubble markdown-content' : 'bubble');
     setBubbleContent(body, role, content); item.append(body);
     item.dataset.content = content;
     if (live) item.append(el('span', 'live-tag', '● Streaming'));
