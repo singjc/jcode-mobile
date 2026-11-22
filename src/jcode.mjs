@@ -173,7 +173,8 @@ export class JcodeAdapter {
   }
   rememberAccount(provider, label, email) {
     if (typeof label !== 'string' || !label.trim()) return;
-    const normalizedProvider = typeof provider === 'string' && provider.trim() ? provider.trim() : null;
+    const rawProvider = typeof provider === 'string' && provider.trim() ? provider.trim() : null;
+    const normalizedProvider = /openai/i.test(rawProvider || '') ? 'OpenAI' : /claude|anthropic/i.test(rawProvider || '') ? 'Claude' : rawProvider;
     const key = `${normalizedProvider || 'unknown'}:${label.trim()}`;
     const previous = this.accounts.get(key) || { provider: normalizedProvider, label: label.trim() };
     const normalizedEmail = typeof email === 'string' && email.trim() ? email.trim() : previous.email;
@@ -188,6 +189,7 @@ export class JcodeAdapter {
     try {
       const { stdout } = await execFile(process.env.JCODE_BIN || 'jcode', ['usage', '--provider', 'openai', '--json'], { timeout: 5_000, maxBuffer: 2 * 1024 * 1024 });
       const payload = JSON.parse(stdout);
+      const openAiLabels = new Set();
       for (const entry of Array.isArray(payload?.providers) ? payload.providers : []) {
         const providerName = String(entry?.provider_name || '');
         const match = providerName.match(/^[^ -]+(?:\s+[^ -]+)*\s*-\s*(.*?)\s*\(([^)]+)\)/);
@@ -195,7 +197,11 @@ export class JcodeAdapter {
         const email = match?.[2];
         if (!label || !email) continue;
         const provider = /^openai/i.test(providerName) ? 'OpenAI' : providerName.split(' - ')[0] || null;
+        if (provider === 'OpenAI') openAiLabels.add(label);
         this.rememberAccount(provider, label, email);
+      }
+      for (const key of this.accounts.keys()) {
+        if (key.startsWith('OpenAI:') && !openAiLabels.has(key.slice('OpenAI:'.length))) this.accounts.delete(key);
       }
     } catch {
       // Account labels remain useful when the optional local usage command is unavailable.
