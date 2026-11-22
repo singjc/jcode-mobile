@@ -49,6 +49,8 @@
 .model-controls-grid select:disabled { opacity:.55; }
 .model-controls-note { grid-column:1 / -1; margin:0; color:var(--muted); font-size:10px; line-height:1.4; }
 .model-controls-note.error { color:#fca5a5; }
+.model-account-note { grid-column:1 / -1; margin:-3px 0 0; color:#aebbd5; font-size:10px; line-height:1.45; }
+.model-account-note.error { color:#fca5a5; }
 .chat-figure { max-width:min(560px,100%); margin:10px 0 0; overflow:hidden; border:1px solid var(--line); border-radius:12px; background:#0b101c; }
 .chat-figure img { display:block; width:100%; max-height:420px; object-fit:contain; background:#0b101c; }
 .chat-figure figcaption { padding:7px 10px; color:var(--muted); font-size:10px; }

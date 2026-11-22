@@ -11,6 +11,7 @@ export class JcodeAdapter {
     this.observed = new Map();
     this.usage = new Map();
     this.selected = new Map();
+    this.accounts = new Map();
     this.background = new Map();
     this.activityDetails = new Map();
     this.globalWatcher = null;
@@ -25,6 +26,7 @@ export class JcodeAdapter {
         this.observed.clear(); // Never carry live-state assumptions across daemon connections.
         this.usage.clear();
         this.selected.clear();
+        this.accounts.clear();
         this.background.clear();
         this.activityDetails.clear();
         return client;
@@ -134,6 +136,7 @@ export class JcodeAdapter {
         || info.routes?.find((candidate) => candidate.model === info.model);
       const tokenUsage = this.usage.get(id);
       const selected = this.selected.get(id);
+      const accountLabel = selected?.account_label || this.accountLabel(route);
       return {
         available: true,
         provider: info.provider ?? selected?.provider ?? null,
@@ -144,10 +147,30 @@ export class JcodeAdapter {
         selected_turns: route?.usage?.selection_count ?? null,
         token_usage: tokenUsage ? { ...tokenUsage } : null,
         reasoning_effort: selected?.effort ?? null,
+        ...(accountLabel ? { account_label: accountLabel } : {}),
+        ...(this.accountList().length ? { accounts: this.accountList() } : {}),
         limits: null,
         limits_note: 'The installed JCode bridge does not report provider limit values.'
       };
     });
+  }
+  accountLabel(route) {
+    if (!route || typeof route !== 'object') return null;
+    const apiMethod = typeof route.api_method === 'string' ? route.api_method : '';
+    const apiMatch = apiMethod.match(/@([^\s]+)$/);
+    if (apiMatch?.[1]) return apiMatch[1];
+    const detail = typeof route.detail === 'string' ? route.detail : '';
+    const detailMatch = detail.match(/\baccount\s+([^\s·,]+)/i);
+    return detailMatch?.[1] || null;
+  }
+  rememberAccount(provider, label) {
+    if (typeof label !== 'string' || !label.trim()) return;
+    const normalizedProvider = typeof provider === 'string' && provider.trim() ? provider.trim() : null;
+    const key = `${normalizedProvider || 'unknown'}:${label.trim()}`;
+    this.accounts.set(key, { provider: normalizedProvider, label: label.trim() });
+  }
+  accountList() {
+    return [...this.accounts.values()].sort((a, b) => `${a.provider || ''}:${a.label}`.localeCompare(`${b.provider || ''}:${b.label}`));
   }
   persistedActivity(session) {
     const sessionValue = String(session?.status ?? '').trim().toLowerCase();
@@ -187,12 +210,22 @@ export class JcodeAdapter {
     let activity;
     if (event.ev === 'model_info' || event.ev === 'runtime_info') {
       const previous = this.selected.get(event.session_id) || {};
+      const accountLabel = event.account_label || event.provider_oauth_account_label || event.account?.label;
+      this.rememberAccount(event.provider, accountLabel);
       this.selected.set(event.session_id, {
         ...previous,
         provider: typeof event.provider === 'string' ? event.provider : previous.provider,
         model: typeof event.model === 'string' ? event.model : previous.model,
+        account_label: typeof accountLabel === 'string' ? accountLabel : previous.account_label,
         effort: typeof event.reasoning_effort === 'string' ? event.reasoning_effort : previous.effort
       });
+      return;
+    }
+    if (event.ev === 'account_usage') {
+      const snapshot = event.account_usage || event.usage || event.account;
+      const provider = event.provider || snapshot?.provider;
+      const accountLabel = event.account_label || snapshot?.account_label || snapshot?.label;
+      this.rememberAccount(provider, accountLabel);
       return;
     }
     if (event.ev === 'token_usage') {
@@ -267,12 +300,16 @@ export class JcodeAdapter {
       });
       const currentModel = catalog?.current ?? runtime?.model ?? selected.model ?? null;
       const currentRoute = routes.find((route) => route.model === currentModel);
+      const currentAccount = selected.account_label || this.accountLabel(currentRoute);
+      for (const route of routes) this.rememberAccount(route.provider, this.accountLabel(route));
       return {
         available: true,
         models,
         current_model: currentModel,
         current_provider: runtime?.provider ?? currentRoute?.provider ?? selected.provider ?? null,
         current_effort: selected.effort ?? null,
+        ...(currentAccount ? { current_account: currentAccount } : {}),
+        ...(this.accountList().length ? { accounts: this.accountList() } : {}),
         effort_options: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
         supports_model: typeof client.setModel === 'function',
         supports_effort: typeof client.setReasoningEffort === 'function'

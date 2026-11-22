@@ -153,6 +153,28 @@ test('lists and changes session model and reasoning effort through compatible SD
   ]);
 });
 
+test('retains multiple provider account labels reported by the bridge', async () => {
+  const client = {
+    attachSession: async () => {},
+    listModels: async () => ({ models: ['openai/gpt-test'], current: 'openai/gpt-test' }),
+    getRuntimeInfo: async () => ({ provider: 'OpenAI', model: 'openai/gpt-test', routes: [
+      { provider: 'OpenAI', model: 'openai/gpt-test', api_method: 'openai-oauth@openai-fox', available: true }
+    ] }),
+    detachSession: async () => {},
+    close: async () => {}
+  };
+  const adapter = new JcodeAdapter({ connect: async () => client });
+  adapter.observe({ ev: 'model_info', session_id: 's-1', provider: 'OpenAI', model: 'openai/gpt-test', account_label: 'openai-otter' });
+  adapter.observe({ ev: 'runtime_info', session_id: 's-2', provider: 'OpenAI', model: 'openai/gpt-test', account_label: 'openai-fox' });
+  const settings = await adapter.settings('s-1');
+  assert.equal(settings.current_account, 'openai-otter');
+  assert.deepEqual(settings.accounts, [
+    { provider: 'OpenAI', label: 'openai-fox' },
+    { provider: 'OpenAI', label: 'openai-otter' }
+  ]);
+  assert.equal((await adapter.runtime('s-1')).account_label, 'openai-otter');
+});
+
 test('distinguishes attached user sessions from agent activity, without guessing', async () => {
   const sessions = [
     { session_id: 'open-1', title: 'active terminal', status: 'idle', user_connected: true },

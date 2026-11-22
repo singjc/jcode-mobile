@@ -135,6 +135,8 @@ function clearSettings() {
   $('model-controls-summary').textContent = 'Choose a session';
   $('model-controls-note').textContent = 'Settings apply to the next turn.';
   $('model-controls-note').classList.remove('error');
+  $('model-account-note').textContent = 'Provider accounts are not reported yet.';
+  $('model-account-note').classList.remove('error');
   $('model-select').replaceChildren(el('option', '', 'Not available'));
   $('effort-select').replaceChildren(el('option', '', 'Not available'));
   updateSettingsAvailability();
@@ -158,6 +160,8 @@ function renderSettings(settings) {
     $('model-controls-summary').textContent = 'Unavailable';
     $('model-controls-note').textContent = settings?.reason || 'Model and effort controls are unavailable.';
     $('model-controls-note').classList.add('error');
+    $('model-account-note').textContent = 'Provider accounts are unavailable from this bridge.';
+    $('model-account-note').classList.add('error');
     modelSelect.append(el('option', '', 'Not available'));
     effortSelect.append(el('option', '', 'Not available'));
     updateSettingsAvailability();
@@ -187,6 +191,13 @@ function renderSettings(settings) {
   $('model-controls-summary').textContent = modelLabel;
   $('model-controls-note').textContent = settings.current_provider ? `${settings.current_provider} · Changes apply when JCode is idle.` : 'Changes apply when JCode is idle.';
   $('model-controls-note').classList.remove('error');
+  const accounts = Array.isArray(settings.accounts) ? settings.accounts.filter((account) => account?.label) : [];
+  const accountLabels = accounts.map((account) => account.provider ? `${account.provider} · ${account.label}` : account.label);
+  const currentAccount = settings.current_account ? `Active account: ${settings.current_account}. ` : '';
+  $('model-account-note').textContent = accountLabels.length
+    ? `${currentAccount}Detected accounts: ${accountLabels.join(', ')}. Account routing is controlled by the JCode bridge.`
+    : `${currentAccount}The bridge has not reported provider account labels.`;
+  $('model-account-note').classList.remove('error');
   updateSettingsAvailability();
 }
 async function loadSettings(id) {
