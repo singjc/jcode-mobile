@@ -11,6 +11,7 @@ export class JcodeAdapter {
     this.observed = new Map();
     this.usage = new Map();
     this.selected = new Map();
+    this.background = new Map();
     this.globalWatcher = null;
     this.globalUnsupported = false;
     this.presenceBaseline = new Map();
@@ -23,6 +24,7 @@ export class JcodeAdapter {
         this.observed.clear(); // Never carry live-state assumptions across daemon connections.
         this.usage.clear();
         this.selected.clear();
+        this.background.clear();
         return client;
       })
         .finally(() => { this.connecting = null; });
@@ -160,12 +162,22 @@ export class JcodeAdapter {
       this.usage.set(event.session_id, previous);
       return;
     }
-    if (event.ev === 'session_status' && typeof event.status === 'string') activity = event.status;
-    else if (event.ev === 'permission_request') activity = 'approval';
-    else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta', 'background_progress'].includes(event.ev)) activity = 'running';
-    else if (event.ev === 'turn_done') activity = 'idle';
+    if (event.ev === 'background_progress' && typeof event.task_id === 'string' && event.task_id) {
+      const tasks = this.background.get(event.session_id) || new Map();
+      if (event.done === true) tasks.delete(event.task_id);
+      else tasks.set(event.task_id, { label: event.label, summary: event.summary, percent: event.percent });
+      if (tasks.size) this.background.set(event.session_id, tasks);
+      else this.background.delete(event.session_id);
+      const previous = this.observed.get(event.session_id)?.status;
+      activity = tasks.size ? 'background' : (previous === 'background' ? 'idle' : previous || 'idle');
+    } else if (event.ev === 'session_status' && typeof event.status === 'string') {
+      activity = this.hasBackground(event.session_id) && /idle|done|ready|waiting/i.test(event.status) ? 'background' : event.status;
+    } else if (event.ev === 'permission_request') activity = 'approval';
+    else if (['message_accepted', 'reasoning_delta', 'text_delta', 'tool_start', 'tool_exec', 'tool_input_delta'].includes(event.ev)) activity = 'running';
+    else if (event.ev === 'turn_done') activity = this.hasBackground(event.session_id) ? 'background' : 'idle';
     if (activity) this.observed.set(event.session_id, { status: activity, at: Date.now() });
   }
+  hasBackground(id) { return (this.background.get(id)?.size || 0) > 0; }
   async settings(id) {
     return this.withAttachedClient(id, async (client) => {
       if (typeof client.listModels !== 'function') return { available: false, reason: 'Model selection is not supported by this JCode bridge.' };
@@ -323,5 +335,6 @@ export class JcodeAdapter {
     this.client = null;
     this.usage.clear();
     this.selected.clear();
+    this.background.clear();
   }
 }

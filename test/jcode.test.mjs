@@ -174,6 +174,18 @@ test('distinguishes attached user sessions from agent activity, without guessing
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
 
+test('keeps a session in Background state until every background task completes', async () => {
+  const sessions = [{ session_id: 'background-1', status: 'idle', user_connected: true }];
+  const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async () => sessions }) });
+  await adapter.listWithActivity();
+  adapter.observe({ ev: 'background_progress', session_id: 'background-1', task_id: 'task-1', label: 'Tests', summary: 'Running tests', percent: 42 });
+  adapter.observe({ ev: 'session_status', session_id: 'background-1', status: 'idle' });
+  adapter.observe({ ev: 'turn_done', session_id: 'background-1' });
+  assert.equal((await adapter.listWithActivity())[0].live_status, 'background');
+  adapter.observe({ ev: 'background_progress', session_id: 'background-1', task_id: 'task-1', label: 'Tests', summary: 'Tests complete', percent: 100, done: true });
+  assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
+});
+
 test('observes activity for sessions that are not open in the mobile UI', async () => {
   const sessions = [
     { session_id: 'desktop-1', status: 'idle', user_connected: true },

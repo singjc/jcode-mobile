@@ -114,6 +114,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .state-badge, .status-pill { display: inline-flex; align-items: center; border-radius: 999px; white-space: nowrap; font-size: 10px; font-weight: 700; }
 .state-badge { min-height: 23px; padding: 3px 7px; color: #c3cee2; background: #2a3348; }
 .state-badge.running { color: #bfdbfe; background: #233c63; }
+.state-badge.background { color: #ddd6fe; background: #3d3268; }
 .state-badge.approval { color: #fde68a; background: #4b3b25; }
 .state-badge.idle { color: #a7f3d0; background: #1f4138; }
 .side-footer { display: flex; justify-content: space-between; padding: 11px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
@@ -125,8 +126,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .chat-heading p { overflow: hidden; margin: 4px 0 0; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .status-pill { min-height: 28px; padding: 5px 10px; color: #cbd5e1; background: #2a3348; }
 .status-pill::before { width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; content: ""; }
-.activity-thinking, .activity-working { color: #c4b5fd; background: #302b57; }
-.activity-thinking::before, .activity-working::before { animation: pulse 1.2s infinite; }
+.activity-thinking, .activity-working, .activity-background { color: #c4b5fd; background: #302b57; }
+.activity-thinking::before, .activity-working::before, .activity-background::before { animation: pulse 1.2s infinite; }
 .activity-tool { color: #93c5fd; background: #203858; }
 .activity-review { color: #fde68a; background: #4b3b25; }
 .activity-reconnecting { color: #fda4af; background: #4b2733; }

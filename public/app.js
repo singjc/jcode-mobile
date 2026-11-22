@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
-const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null };
+const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null, backgroundTasks: new Map() };
 let toastTimer;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 async function request(route, options = {}) {
@@ -34,18 +34,25 @@ function relationLabel(s, counts) {
 function status(s) {
   const x = String(s?.live_status ?? s?.status ?? '').trim().toLowerCase();
   if (/permission|approval|input.required|waiting.for.user/.test(x)) return 'approval';
+  if (/background|waiting[._ -]+for[._ -]+background/.test(x)) return 'background';
   if (/run|working|busy|stream|generat|execut|active|thinking|in.progress/.test(x)) return 'running';
   if (/^(idle|done|completed|finished|ready|stopped)$/.test(x)) return 'idle';
   return 'unknown';
 }
+function working(s) { return ['running', 'background'].includes(status(s)); }
 function connected(s) { return s?.user_connected === true; }
 function presenceSupported() { return state.sessions.some(s => Object.hasOwn(s, 'user_connected')); }
 function sessionRecency(s) {
   return Math.max(Number(s?.updated_at_ms) || 0, Number(s?.last_active_at_ms) || 0);
 }
 function el(tag, cls, text) { const v = document.createElement(tag); if (cls) v.className = cls; if (text !== undefined) v.textContent = text; return v; }
-function statusView(value) { return value === 'running' ? 'Working' : value === 'approval' ? 'Review' : value === 'idle' ? 'Done' : value === 'unknown' ? 'Unknown' : 'Done'; }
-function activityView(value) { return value === 'thinking' ? 'Thinking' : value === 'working' ? 'Working' : value === 'tool' ? 'Tool' : value === 'review' ? 'Review' : value === 'reconnecting' ? 'Reconnecting' : 'Done'; }
+function statusView(value) { return value === 'running' ? 'Working' : value === 'background' ? 'Background' : value === 'approval' ? 'Review' : value === 'idle' ? 'Done' : value === 'unknown' ? 'Unknown' : 'Done'; }
+function activityView(value) { return value === 'thinking' ? 'Thinking' : value === 'working' ? 'Working' : value === 'background' ? 'Background' : value === 'tool' ? 'Tool' : value === 'review' ? 'Review' : value === 'reconnecting' ? 'Reconnecting' : 'Done'; }
+function backgroundDetail() {
+  const task = state.backgroundTasks.values().next().value;
+  if (!task) return 'JCode is waiting for a background task';
+  return [task.label, task.summary, Number.isFinite(task.percent) ? `${task.percent}%` : 'in progress'].filter(Boolean).join(' · ');
+}
 function setActivity(value) {
   state.activity = value;
   updateSettingsAvailability();
@@ -60,7 +67,7 @@ function setActivity(value) {
   if (banner) {
     banner.className = `activity-banner activity-${value}${value === 'done' ? ' hidden' : ''}`;
     $('activity-text').textContent = view;
-    $('activity-detail').textContent = value === 'thinking' ? 'JCode is thinking about your request' : value === 'working' ? 'JCode is writing a response' : value === 'tool' ? 'JCode is using a tool' : value === 'review' ? 'JCode needs your review' : value === 'reconnecting' ? 'Reconnecting to JCode' : 'Waiting for a prompt';
+    $('activity-detail').textContent = value === 'thinking' ? 'JCode is thinking about your request' : value === 'working' ? 'JCode is writing a response' : value === 'background' ? backgroundDetail() : value === 'tool' ? 'JCode is using a tool' : value === 'review' ? 'JCode needs your review' : value === 'reconnecting' ? 'Reconnecting to JCode' : 'Waiting for a prompt';
   }
 }
 function formatCount(value) { return Number.isFinite(value) ? new Intl.NumberFormat().format(value) : 'Not available'; }
@@ -213,19 +220,19 @@ function renderSessions() {
   const list = $('session-list'); list.replaceChildren();
   const mode = state.filter;
   const sessions = state.sessions
-    .filter(s => (mode === 'all' || (mode === 'connected' && connected(s)) || status(s) === mode) && `${label(s)} ${s.working_dir || ''} ${s.session_id}`.toLowerCase().includes(q))
+    .filter(s => (mode === 'all' || (mode === 'connected' && connected(s)) || (mode === 'running' ? working(s) : status(s) === mode)) && `${label(s)} ${s.working_dir || ''} ${s.session_id}`.toLowerCase().includes(q))
     .map((s, index) => ({ s, index }))
     .sort((a, b) => sessionRecency(b.s) - sessionRecency(a.s)
-      || Number(status(b.s) === 'running') - Number(status(a.s) === 'running')
+      || Number(status(b.s) === 'running' || status(b.s) === 'background') - Number(status(a.s) === 'running' || status(a.s) === 'background')
       || Number(status(b.s) === 'approval') - Number(status(a.s) === 'approval')
       || Number(connected(b.s)) - Number(connected(a.s))
       || a.index - b.index)
     .map(x => x.s);
   $('stat-total').textContent = String(state.sessions.length);
   $('stat-connected').textContent = presenceSupported() ? String(state.sessions.filter(connected).length) : '—';
-  $('stat-running').textContent = String(state.sessions.filter(s => status(s) === 'running').length);
+  $('stat-running').textContent = String(state.sessions.filter(s => working(s)).length);
   $('stat-other').textContent = String(state.sessions.filter(s => status(s) === 'approval').length);
-  $('filter-summary').textContent = ({ all: 'All saved sessions', connected: 'Sessions with a user attached', running: 'Sessions currently working', approval: 'Sessions needing review' })[mode];
+  $('filter-summary').textContent = ({ all: 'All saved sessions', connected: 'Sessions with a user attached', running: 'Working or waiting for background tasks', approval: 'Sessions needing review' })[mode];
   document.querySelectorAll('.filter-btn').forEach(button => {
     const active = button.dataset.filter === mode;
     button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
@@ -515,20 +522,30 @@ function connectStream(id) {
   source.addEventListener('message', (message) => {
     if (!current()) return;
     let event; try { event = JSON.parse(message.data); } catch { return; }
-    if (['reasoning_delta', 'message_accepted', 'background_progress'].includes(event.ev)) {
+    if (['reasoning_delta', 'message_accepted'].includes(event.ev)) {
       setActivity(event.ev === 'reasoning_delta' ? 'thinking' : 'working');
+    }
+    else if (event.ev === 'background_progress') {
+      if (typeof event.task_id === 'string' && event.task_id) {
+        if (event.done === true) state.backgroundTasks.delete(event.task_id);
+        else state.backgroundTasks.set(event.task_id, { label: event.label, summary: event.summary, percent: event.percent });
+      }
+      const wasBackground = state.activity === 'background';
+      setActivity(state.backgroundTasks.size ? 'background' : (wasBackground ? 'done' : state.activity));
+      refreshSessions(true);
     }
     else if (event.ev === 'tool_input_delta') { setActivity('tool'); updateTool(event, id); }
     else if (event.ev === 'text_delta' && typeof event.text === 'string') updateLiveText(event.text);
     else if (event.ev === 'permission_request') { setActivity('review'); addApproval(event, id); }
     else if (event.ev === 'model_info' || event.ev === 'models') loadSettings(id);
-    else if (event.ev === 'turn_done') { setActivity('done'); state.live = null; loadHistory(); loadUsage(id); loadSettings(id); refreshSessions(true); }
+    else if (event.ev === 'turn_done') { setActivity(state.backgroundTasks.size ? 'background' : 'done'); state.live = null; loadHistory(); loadUsage(id); loadSettings(id); refreshSessions(true); }
     else if (['tool_start', 'tool_exec', 'tool_done'].includes(event.ev)) updateTool(event, id);
     else if (event.ev === 'stream_unavailable') { setActivity('done'); connection(true, 'Connected to JCode'); toast('The workstation is actively using this session. Mobile will refresh its transcript automatically.'); }
     else if (event.ev === 'stream_error') { setActivity('reconnecting'); toast(event.message || 'Session stream disconnected'); }
     else if (event.ev === 'session_status') {
       const next = status({ live_status: event.status });
-      setActivity(next === 'approval' ? 'review' : next === 'running' ? 'working' : 'done');
+      const background = state.backgroundTasks.size > 0 && (next === 'idle' || next === 'unknown');
+      setActivity(background || next === 'background' ? 'background' : next === 'approval' ? 'review' : next === 'running' ? 'working' : 'done');
       refreshSessions(true);
     }
   });
@@ -542,6 +559,7 @@ async function openSession(id, { updateHistory = true } = {}) {
     else history.pushState(next, '', location.href);
   }
   state.active = id;
+  state.backgroundTasks.clear();
   setActivity('thinking');
   state.live = null;
   state.toolCards.clear();
@@ -561,6 +579,7 @@ function showSessionList() {
   if (state.eventSource) { state.eventSource.close(); state.eventSource = null; }
   state.streamGeneration++;
   state.active = null;
+  state.backgroundTasks.clear();
   clearAttachments();
   $('file-upload').disabled = true;
   clearUsage();

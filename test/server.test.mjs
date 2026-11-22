@@ -19,6 +19,7 @@ async function fixture() {
     listen: async (_id, emit) => {
       emit({ ev: 'text_delta', text: 'Hello' });
       emit({ ev: 'tool_exec', call_id: 'call-1', output: 'tool output', secret: 'must not pass' });
+      emit({ ev: 'background_progress', task_id: 'task-1', label: 'Tests', summary: 'Running tests', percent: 42, done: false });
       return () => called.push(['unlisten']);
     },
     send: async (id, prompt, images = []) => called.push(images.length ? ['send', id, prompt, images] : ['send', id, prompt]),
@@ -139,6 +140,9 @@ test('stream provides server-sent events and no authentication bypass', async ()
     assert.match(first, /connected/);
     assert.match(first, /call-1/);
     assert.match(first, /tool output/);
+    assert.match(first, /task-1/);
+    assert.match(first, /Running tests/);
+    assert.match(first, /42/);
     assert.doesNotMatch(first, /must not pass/);
     controller.abort();
   } finally { await app.close(); }
@@ -210,6 +214,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /function sessionRecency/);
     assert.match(script, /function shortSessionId/);
     assert.match(script, /function relationLabel/);
+    assert.match(script, /backgroundTasks/);
+    assert.match(script, /backgroundDetail/);
+    assert.match(script, /function working/);
     assert.match(script, /updated_at_ms/);
     assert.match(script, /last_active_at_ms/);
     assert.match(script, /history\.pushState/);
@@ -226,6 +233,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.markdown-content/);
     assert.match(style, /\.usage-panel/);
     assert.match(style, /\.session-meta/);
+    assert.match(style, /\.state-badge\.background/);
+    assert.match(style, /\.activity-background/);
     assert.match(style, /\.model-controls/);
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);

@@ -219,9 +219,13 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           const safeEmit = (event) => {
             if (!res.writableEnded) {
               const sanitized = { ev: event.ev, session_id: id };
-              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'message', 'call_id', 'output', 'error', 'exit_code']) {
+              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'task_id', 'label', 'summary', 'message', 'call_id', 'output', 'error', 'exit_code']) {
                 if (typeof event[field] === 'string') sanitized[field] = event[field].slice(0, 24_000);
               }
+              for (const field of ['percent']) {
+                if (Number.isFinite(event[field])) sanitized[field] = event[field];
+              }
+              if (typeof event.done === 'boolean') sanitized.done = event.done;
               try {
                 res.write(`data: ${JSON.stringify(sanitized)}\n\n`);
                 if (event.ev === 'stream_error') res.end(); // EventSource reconnects
