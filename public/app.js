@@ -398,13 +398,14 @@ function normalizeThoughtMarkup(content, role = '') {
   let thoughtLines = 0;
   let contentLines = 0;
   const cleaned = lines.map((line) => {
-    const startsThought = /^\s*\\+/.test(line);
-    const endsThought = /\\+\s*$/.test(line);
+    const trimmed = line.trim();
+    const startsThought = trimmed.startsWith('\\');
+    const endsThought = trimmed.endsWith('\\');
     if (!startsThought || !endsThought) {
-      if (line.trim()) contentLines++;
+      if (trimmed) contentLines++;
       return line;
     }
-    const cleanedLine = line.replace(/\\+/g, ' ').replace(/\s+/g, ' ').trim();
+    const cleanedLine = trimmed.replace(/^\\+/, '').replace(/\\+$/, '').replace(/\\+/g, ' ').replace(/\s+/g, ' ').trim();
     if (!cleanedLine) return line;
     thoughtLines++;
     return cleanedLine;
