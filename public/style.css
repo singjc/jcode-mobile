@@ -203,12 +203,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .composer textarea { display: block; width: 100%; min-height: 42px; max-height: 180px; padding: 4px 3px; border: 0; outline: 0; resize: none; color: #fff; background: transparent; font-size: 14px; line-height: 1.5; }
 .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .composer-controls { display:flex; align-items:center; flex:1 1 auto; flex-wrap:wrap; gap:6px; min-width:0; }
-.composer-controls > .usage-panel, .composer-controls > .model-controls { width:auto; margin:0; box-shadow:none; }
-.composer-controls > details summary { min-height:32px; padding:5px 9px; font-size:11px; }
-.composer-controls > details summary .muted { max-width:110px; }
-.composer-controls > details[open] { flex:1 1 100%; width:100%; background:#101827; }
-.composer-controls > details[open] summary .muted { max-width:none; }
-.composer-controls > details[open] .model-controls-grid { padding-top:2px; }
+.control-trigger { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; max-width:210px; min-height:32px; padding:5px 9px; border:1px solid var(--line); border-radius:9px; color:#b9c5dc; background:var(--panel); font-size:11px; font-weight:700; }
+.control-trigger:hover { border-color:var(--accent-strong); color:#fff; background:#2a3560; }
+.control-trigger .muted { max-width:125px; overflow:hidden; color:var(--muted); font-size:10px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
+dialog.control-dialog { width:min(560px,calc(100% - 28px)); max-height:min(720px,calc(100dvh - 28px)); margin:auto; padding:0; border:1px solid var(--line); border-radius:18px; color:#fff; background:#111827; box-shadow:var(--shadow); }
+dialog.control-dialog::backdrop { background:#02040aaa; backdrop-filter:blur(5px); }
+.control-dialog-content { max-height:inherit; overflow:auto; padding:20px; }
+.control-dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.control-dialog-header h2 { margin:0; font-size:18px; }
+.dialog-close { display:grid; place-items:center; width:32px; height:32px; border:1px solid var(--line); border-radius:9px; color:#cbd5e1; background:var(--panel-raised); font-size:20px; line-height:1; }
+.dialog-close:hover { color:#fff; background:#2a3560; }
+.control-dialog .usage-grid { margin:0; }
+.control-dialog .model-controls-grid { padding:0; }
 .attach-button { display:flex; align-items:center; gap:4px; min-height:32px; padding:5px 8px; border:1px solid var(--line); border-radius:9px; color:#b9c5dc; background:var(--panel); font-size:11px; font-weight:700; cursor:pointer; }
 .attach-button:hover { border-color:var(--accent-strong); color:#fff; background:#2a3560; }
 .attach-button input { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
@@ -256,8 +262,10 @@ dialog::backdrop { background: #02040aaa; backdrop-filter: blur(5px); }
   .chat-heading h1 { font-size: 15px; }
   .chat-heading p { max-width: 42vw; font-size: 10px; }
   .status-pill { padding: 5px 8px; font-size: 9px; }
-  .composer-controls > .usage-panel, .composer-controls > .model-controls { width:auto; margin:0; }
-  .composer-controls > details[open] { width:100%; }
+  .control-trigger { max-width:165px; }
+  .control-trigger .muted { max-width:88px; }
+  dialog.control-dialog { width:calc(100% - 20px); max-height:calc(100dvh - 20px); }
+  .control-dialog-content { padding:16px; }
   .model-controls-grid { grid-template-columns:1fr; }
   .model-controls-note { grid-column:auto; }
   .usage-grid { grid-template-columns:repeat(2,1fr); }

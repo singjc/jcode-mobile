@@ -86,7 +86,9 @@ function formatTokens(usage) {
 }
 function clearUsage() {
   const panel = $('usage-panel');
+  if (panel.open) panel.close();
   panel.classList.add('hidden');
+  $('usage-trigger').classList.add('hidden');
   $('usage-summary').textContent = 'Choose a session';
   $('usage-model').textContent = 'Not available';
   $('usage-tokens').textContent = 'Not available';
@@ -97,6 +99,7 @@ function clearUsage() {
 function renderUsage(runtime) {
   const panel = $('usage-panel');
   panel.classList.remove('hidden');
+  $('usage-trigger').classList.remove('hidden');
   if (!runtime?.available) {
     $('usage-summary').textContent = 'Unavailable';
     $('usage-model').textContent = runtime?.reason || 'Not available';
@@ -131,7 +134,10 @@ async function loadUsage(id) {
 }
 function clearSettings() {
   state.settings = null;
-  $('model-controls').classList.add('hidden');
+  const panel = $('model-controls');
+  if (panel.open) panel.close();
+  panel.classList.add('hidden');
+  $('model-trigger').classList.add('hidden');
   $('model-controls-summary').textContent = 'Choose a session';
   $('model-controls-note').textContent = 'Settings apply to the next turn.';
   $('model-controls-note').classList.remove('error');
@@ -189,6 +195,7 @@ function renderSettings(settings) {
   state.settings = settings || null;
   const panel = $('model-controls');
   panel.classList.remove('hidden');
+  $('model-trigger').classList.remove('hidden');
   const modelSelect = $('model-select');
   const effortSelect = $('effort-select');
   effortSelect.replaceChildren();
@@ -756,6 +763,17 @@ $('toggle-password').addEventListener('click', () => {
 });
 $('composer').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
 $('file-upload').addEventListener('change', selectAttachments);
+function openControlDialog(id) {
+  const dialog = $(id);
+  if (!dialog.open) dialog.showModal();
+}
+$('usage-trigger').addEventListener('click', () => openControlDialog('usage-panel'));
+$('model-trigger').addEventListener('click', () => openControlDialog('model-controls'));
+$('usage-close').addEventListener('click', () => $('usage-panel').close());
+$('model-close').addEventListener('click', () => $('model-controls').close());
+for (const dialog of [$('usage-panel'), $('model-controls')]) {
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+}
 $('model-filter').addEventListener('input', renderModelOptions);
 $('model-select').addEventListener('change', (event) => changeSetting('model', event.target.value));
 $('effort-select').addEventListener('change', (event) => changeSetting('effort', event.target.value));

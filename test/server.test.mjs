@@ -192,9 +192,13 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /activity-banner/);
     assert.match(html, /activity-text/);
     assert.match(html, /usage-panel/);
+    assert.match(html, /usage-trigger/);
+    assert.match(html, /<dialog id="usage-panel"/);
     assert.match(html, /usage-model/);
     assert.match(html, /usage-limits/);
     assert.match(html, /model-controls/);
+    assert.match(html, /model-trigger/);
+    assert.match(html, /<dialog id="model-controls"/);
     assert.match(html, /model-filter/);
     assert.match(html, /model-account-note/);
     assert.match(html, /composer-controls/);
@@ -216,6 +220,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /loadUsage/);
     assert.match(script, /loadSettings/);
     assert.match(script, /changeSetting/);
+    assert.match(script, /showModal/);
+    assert.match(script, /usage-close/);
+    assert.match(script, /model-close/);
     assert.match(script, /function renderModelOptions/);
     assert.match(script, /Detected accounts/);
     assert.match(script, /Observed since connection/);
@@ -251,6 +258,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.model-search-field/);
     assert.match(style, /\.model-account-note/);
     assert.match(style, /\.composer-controls/);
+    assert.match(style, /\.control-trigger/);
+    assert.match(style, /dialog\.control-dialog/);
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);
     assert.match(style, /\.attach-button/);
