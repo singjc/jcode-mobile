@@ -1,6 +1,12 @@
+import { execFile as execFileCallback } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFile = promisify(execFileCallback);
+
 /** Attach to the interactive daemon, never launch an isolated JCode instance. */
 export class JcodeAdapter {
   constructor({ connect } = {}) {
+    this.canUseUsageCommand = !connect;
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
       return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.1.7' });
@@ -12,6 +18,7 @@ export class JcodeAdapter {
     this.usage = new Map();
     this.selected = new Map();
     this.accounts = new Map();
+    this.accountEmailsLoaded = false;
     this.background = new Map();
     this.activityDetails = new Map();
     this.globalWatcher = null;
@@ -27,6 +34,7 @@ export class JcodeAdapter {
         this.usage.clear();
         this.selected.clear();
         this.accounts.clear();
+        this.accountEmailsLoaded = false;
         this.background.clear();
         this.activityDetails.clear();
         return client;
@@ -174,6 +182,25 @@ export class JcodeAdapter {
   accountList() {
     return [...this.accounts.values()].sort((a, b) => `${a.provider || ''}:${a.label}`.localeCompare(`${b.provider || ''}:${b.label}`));
   }
+  async enrichAccountEmails() {
+    if (!this.canUseUsageCommand || this.accountEmailsLoaded || !this.accounts.size) return;
+    this.accountEmailsLoaded = true;
+    try {
+      const { stdout } = await execFile(process.env.JCODE_BIN || 'jcode', ['usage', '--provider', 'openai', '--json'], { timeout: 5_000, maxBuffer: 2 * 1024 * 1024 });
+      const payload = JSON.parse(stdout);
+      for (const entry of Array.isArray(payload?.providers) ? payload.providers : []) {
+        const providerName = String(entry?.provider_name || '');
+        const match = providerName.match(/^[^ -]+(?:\s+[^ -]+)*\s*-\s*(.*?)\s*\(([^)]+)\)/);
+        const label = entry?.extra_info?.find?.(([key]) => key === 'Account label')?.[1] || match?.[1];
+        const email = match?.[2];
+        if (!label || !email) continue;
+        const provider = /^openai/i.test(providerName) ? 'OpenAI' : providerName.split(' - ')[0] || null;
+        this.rememberAccount(provider, label, email);
+      }
+    } catch {
+      // Account labels remain useful when the optional local usage command is unavailable.
+    }
+  }
   persistedActivity(session) {
     const sessionValue = String(session?.status ?? '').trim().toLowerCase();
     const hasSwarmStatus = typeof session?.swarm_status === 'string' && session.swarm_status.trim();
@@ -306,6 +333,7 @@ export class JcodeAdapter {
       const currentRoute = routes.find((route) => route.model === currentModel);
       const currentAccount = selected.account_label || this.accountLabel(currentRoute);
       for (const route of routes) this.rememberAccount(route.provider, this.accountLabel(route));
+      await this.enrichAccountEmails();
       return {
         available: true,
         models,

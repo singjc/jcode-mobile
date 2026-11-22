@@ -195,6 +195,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /usage-model/);
     assert.match(html, /usage-limits/);
     assert.match(html, /model-controls/);
+    assert.match(html, /model-filter/);
+    assert.match(html, /model-account-note/);
     assert.match(html, /model-select/);
     assert.match(html, /effort-select/);
     assert.match(html, /id="file-upload"/);
@@ -213,6 +215,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /loadUsage/);
     assert.match(script, /loadSettings/);
     assert.match(script, /changeSetting/);
+    assert.match(script, /function renderModelOptions/);
+    assert.match(script, /Detected accounts/);
     assert.match(script, /Observed since connection/);
     assert.match(script, /function transcriptNearBottom/);
     assert.match(script, /function sessionRecency/);
@@ -243,6 +247,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /border: 1px dashed/);
     assert.match(style, /\.activity-background/);
     assert.match(style, /\.model-controls/);
+    assert.match(style, /\.model-search-field/);
+    assert.match(style, /\.model-account-note/);
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);
     assert.match(style, /\.attach-button/);
