@@ -137,6 +137,8 @@ function clearSettings() {
   $('model-controls-note').classList.remove('error');
   $('model-account-note').textContent = 'Provider accounts are not reported yet.';
   $('model-account-note').classList.remove('error');
+  $('model-filter').value = '';
+  $('model-filter').disabled = true;
   $('model-select').replaceChildren(el('option', '', 'Not available'));
   $('effort-select').replaceChildren(el('option', '', 'Not available'));
   updateSettingsAvailability();
@@ -145,8 +147,43 @@ function settingsBusy() { return ['thinking', 'working', 'tool', 'review', 'reco
 function updateSettingsAvailability() {
   const settings = state.settings;
   if (!$('model-select')) return;
+  $('model-filter').disabled = !settings?.available || settingsBusy();
   $('model-select').disabled = !settings?.supports_model || settingsBusy();
   $('effort-select').disabled = !settings?.supports_effort || settingsBusy();
+}
+function renderModelOptions() {
+  const settings = state.settings;
+  const modelSelect = $('model-select');
+  if (!modelSelect) return;
+  const query = $('model-filter').value.trim().toLowerCase();
+  const accounts = Array.isArray(settings?.accounts) ? settings.accounts : [];
+  const accountText = accounts.map((account) => [account.provider, account.label, account.email].filter(Boolean).join(' ')).join(' ').toLowerCase();
+  const accountMatches = query && accountText.includes(query);
+  const models = Array.isArray(settings?.models) ? settings.models : [];
+  const visible = models.filter((model) => {
+    if (!query || accountMatches) return true;
+    return [model.id, model.provider, model.account, model.email].filter(Boolean).join(' ').toLowerCase().includes(query);
+  });
+  modelSelect.replaceChildren();
+  for (const model of visible) {
+    const option = document.createElement('option');
+    option.value = model.id;
+    option.textContent = model.provider ? `${model.provider} · ${model.id}` : model.id;
+    option.disabled = model.available === false;
+    modelSelect.append(option);
+  }
+  if (!visible.length) modelSelect.append(el('option', '', query ? 'No matching models' : 'No models reported'));
+  if (settings?.current_model && !visible.some((model) => model.id === settings.current_model)) {
+    const current = models.find((model) => model.id === settings.current_model);
+    const currentText = current ? [current.id, current.provider, current.account, current.email].filter(Boolean).join(' ').toLowerCase() : '';
+    if (!query || accountMatches || currentText.includes(query)) {
+      const option = document.createElement('option');
+      option.value = settings.current_model;
+      option.textContent = settings.current_provider ? `${settings.current_provider} · ${settings.current_model}` : settings.current_model;
+      modelSelect.append(option);
+    }
+  }
+  modelSelect.value = settings?.current_model || '';
 }
 function renderSettings(settings) {
   state.settings = settings || null;
@@ -154,7 +191,6 @@ function renderSettings(settings) {
   panel.classList.remove('hidden');
   const modelSelect = $('model-select');
   const effortSelect = $('effort-select');
-  modelSelect.replaceChildren();
   effortSelect.replaceChildren();
   if (!settings?.available) {
     $('model-controls-summary').textContent = 'Unavailable';
@@ -167,21 +203,7 @@ function renderSettings(settings) {
     updateSettingsAvailability();
     return;
   }
-  const models = Array.isArray(settings.models) ? settings.models : [];
-  for (const model of models) {
-    const option = document.createElement('option');
-    option.value = model.id;
-    option.textContent = model.provider ? `${model.provider} · ${model.id}` : model.id;
-    option.disabled = model.available === false;
-    modelSelect.append(option);
-  }
-  if (!models.length) modelSelect.append(el('option', '', 'No models reported'));
-  if (settings.current_model && !models.some((model) => model.id === settings.current_model)) {
-    const option = document.createElement('option');
-    option.value = settings.current_model; option.textContent = settings.current_provider ? `${settings.current_provider} · ${settings.current_model}` : settings.current_model;
-    modelSelect.append(option);
-  }
-  modelSelect.value = settings.current_model || '';
+  renderModelOptions();
   const choose = el('option', '', 'Choose effort'); choose.value = ''; effortSelect.append(choose);
   for (const effort of (Array.isArray(settings.effort_options) ? settings.effort_options : [])) {
     const option = document.createElement('option'); option.value = effort; option.textContent = effort[0].toUpperCase() + effort.slice(1); effortSelect.append(option);
@@ -193,9 +215,10 @@ function renderSettings(settings) {
   $('model-controls-note').classList.remove('error');
   const accounts = Array.isArray(settings.accounts) ? settings.accounts.filter((account) => account?.label) : [];
   const accountLabels = accounts.map((account) => account.provider ? `${account.provider} · ${account.label}` : account.label);
-  const currentAccount = settings.current_account ? `Active account: ${settings.current_account}. ` : '';
+  const accountDetails = accounts.map((account) => account.email ? `${account.label} (${account.email})` : account.label);
+  const currentAccount = settings.current_account ? `Active account: ${settings.current_account}${settings.current_account_email ? ` (${settings.current_account_email})` : ''}. ` : '';
   $('model-account-note').textContent = accountLabels.length
-    ? `${currentAccount}Detected accounts: ${accountLabels.join(', ')}. Account routing is controlled by the JCode bridge.`
+    ? `${currentAccount}Detected accounts: ${accountDetails.join(', ')}. Account routing is controlled by the JCode bridge.`
     : `${currentAccount}The bridge has not reported provider account labels.`;
   $('model-account-note').classList.remove('error');
   updateSettingsAvailability();
@@ -733,6 +756,7 @@ $('toggle-password').addEventListener('click', () => {
 });
 $('composer').addEventListener('submit', (event) => { event.preventDefault(); submit(); });
 $('file-upload').addEventListener('change', selectAttachments);
+$('model-filter').addEventListener('input', renderModelOptions);
 $('model-select').addEventListener('change', (event) => changeSetting('model', event.target.value));
 $('effort-select').addEventListener('change', (event) => changeSetting('effort', event.target.value));
 $('prompt').addEventListener('input', resizePrompt);

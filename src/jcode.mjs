@@ -163,11 +163,13 @@ export class JcodeAdapter {
     const detailMatch = detail.match(/\baccount\s+([^\s·,]+)/i);
     return detailMatch?.[1] || null;
   }
-  rememberAccount(provider, label) {
+  rememberAccount(provider, label, email) {
     if (typeof label !== 'string' || !label.trim()) return;
     const normalizedProvider = typeof provider === 'string' && provider.trim() ? provider.trim() : null;
     const key = `${normalizedProvider || 'unknown'}:${label.trim()}`;
-    this.accounts.set(key, { provider: normalizedProvider, label: label.trim() });
+    const previous = this.accounts.get(key) || { provider: normalizedProvider, label: label.trim() };
+    const normalizedEmail = typeof email === 'string' && email.trim() ? email.trim() : previous.email;
+    this.accounts.set(key, normalizedEmail ? { ...previous, email: normalizedEmail } : previous);
   }
   accountList() {
     return [...this.accounts.values()].sort((a, b) => `${a.provider || ''}:${a.label}`.localeCompare(`${b.provider || ''}:${b.label}`));
@@ -211,12 +213,14 @@ export class JcodeAdapter {
     if (event.ev === 'model_info' || event.ev === 'runtime_info') {
       const previous = this.selected.get(event.session_id) || {};
       const accountLabel = event.account_label || event.provider_oauth_account_label || event.account?.label;
-      this.rememberAccount(event.provider, accountLabel);
+      const accountEmail = event.provider_oauth_email || event.account?.email;
+      this.rememberAccount(event.provider, accountLabel, accountEmail);
       this.selected.set(event.session_id, {
         ...previous,
         provider: typeof event.provider === 'string' ? event.provider : previous.provider,
         model: typeof event.model === 'string' ? event.model : previous.model,
         account_label: typeof accountLabel === 'string' ? accountLabel : previous.account_label,
+        account_email: typeof accountEmail === 'string' ? accountEmail : previous.account_email,
         effort: typeof event.reasoning_effort === 'string' ? event.reasoning_effort : previous.effort
       });
       return;
@@ -225,7 +229,7 @@ export class JcodeAdapter {
       const snapshot = event.account_usage || event.usage || event.account;
       const provider = event.provider || snapshot?.provider;
       const accountLabel = event.account_label || snapshot?.account_label || snapshot?.label;
-      this.rememberAccount(provider, accountLabel);
+      this.rememberAccount(provider, accountLabel, event.provider_oauth_email || snapshot?.email);
       return;
     }
     if (event.ev === 'token_usage') {
@@ -309,6 +313,7 @@ export class JcodeAdapter {
         current_provider: runtime?.provider ?? currentRoute?.provider ?? selected.provider ?? null,
         current_effort: selected.effort ?? null,
         ...(currentAccount ? { current_account: currentAccount } : {}),
+        ...(selected.account_email ? { current_account_email: selected.account_email } : {}),
         ...(this.accountList().length ? { accounts: this.accountList() } : {}),
         effort_options: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
         supports_model: typeof client.setModel === 'function',

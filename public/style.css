@@ -45,6 +45,9 @@
 .model-controls summary .muted { overflow:hidden; color:var(--muted); font-size:10px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 .model-controls-grid { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(150px,1fr); gap:9px; padding:0 10px 10px; }
 .model-controls-grid label { display:flex; flex-direction:column; gap:5px; min-width:0; color:var(--muted); font-size:9px; font-weight:700; }
+.model-search-field { grid-column:1 / -1; }
+.model-search-field input { width:100%; min-height:34px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; color:#eef2ff; background:var(--panel); font-size:11px; }
+.model-search-field input:disabled { opacity:.55; }
 .model-controls-grid select { width:100%; min-height:34px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; color:#eef2ff; background:var(--panel); font-size:11px; }
 .model-controls-grid select:disabled { opacity:.55; }
 .model-controls-note { grid-column:1 / -1; margin:0; color:var(--muted); font-size:10px; line-height:1.4; }

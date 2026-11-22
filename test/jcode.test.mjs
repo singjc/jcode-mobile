@@ -164,14 +164,15 @@ test('retains multiple provider account labels reported by the bridge', async ()
     close: async () => {}
   };
   const adapter = new JcodeAdapter({ connect: async () => client });
-  adapter.observe({ ev: 'model_info', session_id: 's-1', provider: 'OpenAI', model: 'openai/gpt-test', account_label: 'openai-otter' });
-  adapter.observe({ ev: 'runtime_info', session_id: 's-2', provider: 'OpenAI', model: 'openai/gpt-test', account_label: 'openai-fox' });
+  adapter.observe({ ev: 'model_info', session_id: 's-1', provider: 'OpenAI', model: 'openai/gpt-test', account_label: 'openai-otter', provider_oauth_email: 'otter@example.test' });
+  adapter.observe({ ev: 'runtime_info', session_id: 's-2', provider: 'OpenAI', model: 'openai/gpt-test', account_label: 'openai-fox', provider_oauth_email: 'fox@example.test' });
   const settings = await adapter.settings('s-1');
   assert.equal(settings.current_account, 'openai-otter');
   assert.deepEqual(settings.accounts, [
-    { provider: 'OpenAI', label: 'openai-fox' },
-    { provider: 'OpenAI', label: 'openai-otter' }
+    { provider: 'OpenAI', label: 'openai-fox', email: 'fox@example.test' },
+    { provider: 'OpenAI', label: 'openai-otter', email: 'otter@example.test' }
   ]);
+  assert.equal(settings.current_account_email, 'otter@example.test');
   assert.equal((await adapter.runtime('s-1')).account_label, 'openai-otter');
 });
 
