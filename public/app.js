@@ -22,6 +22,15 @@ async function request(route, options = {}) {
 }
 async function post(route, value = {}) { return request(route, { method: 'POST', body: JSON.stringify(value) }); }
 function label(s) { return s.title || s.agent_label || (s.working_dir || '').split('/').filter(Boolean).pop() || s.session_id.slice(0, 10); }
+function shortSessionId(s) {
+  const value = String(s?.session_id || '');
+  const tail = value.split('_').filter(Boolean).pop() || value;
+  return tail.slice(0, 8) || 'unknown';
+}
+function relationLabel(s, counts) {
+  const count = s?.parent_session_id ? counts.get(s.parent_session_id) || 0 : 0;
+  return count > 1 ? `Related task group · ${count} sessions` : 'Separate transcript';
+}
 function status(s) {
   const x = String(s?.live_status ?? s?.status ?? '').trim().toLowerCase();
   if (/permission|approval|input.required|waiting.for.user/.test(x)) return 'approval';
@@ -222,8 +231,12 @@ function renderSessions() {
     button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
   });
   $('presence-note').textContent = presenceSupported()
-    ? 'Saved sessions stay visible in All. Connected means a user client is attached, not necessarily that JCode is generating output.'
-    : 'Your JCode bridge does not report user connection presence. Connected sessions cannot yet be identified.';
+    ? 'Saved sessions stay visible in All. Each row is a separate transcript. Related task groups share a parent when the bridge reports one. Connected means a user client is attached.'
+    : 'Your JCode bridge does not report user connection presence.';
+  const relatedCounts = new Map();
+  for (const session of state.sessions) {
+    if (session.parent_session_id) relatedCounts.set(session.parent_session_id, (relatedCounts.get(session.parent_session_id) || 0) + 1);
+  }
   if (!sessions.length) {
     list.append(el('p','placeholder',mode === 'connected' ? 'No connected sessions reported. Try All, or check whether your JCode build reports user_connected.' : mode === 'running' ? 'No sessions are working right now.' : mode === 'approval' ? 'No sessions need review right now.' : 'No matching sessions.'));
     return;
@@ -234,7 +247,7 @@ function renderSessions() {
     button.setAttribute('aria-label', `Open ${label(s)}`);
     button.append(el('div', 'avatar', label(s).trim().slice(0, 2).toUpperCase()));
     const details = el('div', 'session-details');
-    details.append(el('strong', '', label(s)), el('small', '', s.working_dir || 'Saved JCode session'));
+    details.append(el('strong', '', label(s)), el('small', '', s.working_dir || 'Saved JCode session'), el('small', 'session-meta', `${relationLabel(s, relatedCounts)} · ID ${shortSessionId(s)}`));
     button.append(details);
     const right = el('div', 'session-time');
     if (connected(s)) right.append(el('span','connected-label','● Connected'));

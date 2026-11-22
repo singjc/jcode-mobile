@@ -208,6 +208,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /Observed since connection/);
     assert.match(script, /function transcriptNearBottom/);
     assert.match(script, /function sessionRecency/);
+    assert.match(script, /function shortSessionId/);
+    assert.match(script, /function relationLabel/);
     assert.match(script, /updated_at_ms/);
     assert.match(script, /last_active_at_ms/);
     assert.match(script, /history\.pushState/);
@@ -223,6 +225,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.markdown-table/);
     assert.match(style, /\.markdown-content/);
     assert.match(style, /\.usage-panel/);
+    assert.match(style, /\.session-meta/);
     assert.match(style, /\.model-controls/);
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);
