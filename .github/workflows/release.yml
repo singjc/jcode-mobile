@@ -23,6 +23,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Install dependencies
         run: npm ci
 
@@ -33,15 +39,28 @@ jobs:
         shell: bash
         run: |
           tag_version="${GITHUB_REF_NAME#v}"
+          base_version="${tag_version%%-*}"
           package_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
-          test "$tag_version" = "$package_version"
+          test "$base_version" = "$package_version"
+
+      - name: Prepare Android project
+        run: |
+          npx cap sync android
+          chmod +x android/gradlew
+
+      - name: Build Android debug APK
+        run: ./android/gradlew -p android assembleDebug --no-daemon
 
       - name: Build package archive
-        run: npm pack --pack-destination dist
+        run: |
+          mkdir -p dist
+          npm pack --pack-destination dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/jcode-mobile-${GITHUB_REF_NAME}-debug.apk"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
-          files: dist/*.tgz
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/*
           fail_on_unmatched_files: true

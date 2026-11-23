@@ -101,7 +101,9 @@ npm run cap:android
 npm run cap:ios
 ```
 
-The native apps still require the workstation JCode Mobile service and bridge to be running. Native builds are not signed or published by this repository. Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Browser push notifications are web-only for now.
+The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include a debug APK for device testing. Production Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Browser push notifications are web-only for now.
+
+To install an Android test build, open the latest alpha release on the repository release page and download the APK asset. Android may ask you to allow installation from the browser or file manager used to open it. Alpha APKs are for private testing only.
 
 JCode Mobile listens on localhost by default. For private access from a phone, use a private Tailscale network:
 
