@@ -2,7 +2,9 @@
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
 const endpointSetup = $('endpoint-setup');
-const nativeApp = location.protocol === 'capacitor:' || (location.protocol === 'https:' && location.hostname === 'localhost' && !location.port);
+const capacitorNative = Boolean(window.Capacitor?.isNativePlatform?.());
+const nativeLocalOrigin = ['http:', 'https:'].includes(location.protocol) && location.hostname === 'localhost' && !location.port;
+const nativeApp = capacitorNative || location.protocol === 'capacitor:' || nativeLocalOrigin;
 if (nativeApp) document.documentElement.classList.add('native-app');
 const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null, backgroundTasks: new Map(), backgroundReason: '' };
 let toastTimer;
@@ -320,12 +322,13 @@ function transcriptNearBottom() {
 }
 function scrollTranscript() { const transcript = $('transcript'); transcript.scrollTop = transcript.scrollHeight; }
 function connection(good, text) { $('connection-text').textContent = text; $('connection-dot').className = 'dot ' + (good ? 'dot-good' : 'dot-bad'); }
-function showEndpointSetup() {
+function showEndpointSetup(message = '') {
   endpointSetup?.classList.remove('hidden');
   login.classList.add('hidden');
   app.classList.add('hidden');
   const endpoint = storedEndpoint();
   if ($('endpoint')) $('endpoint').value = endpoint;
+  if ($('endpoint-error')) $('endpoint-error').textContent = message;
   $('endpoint-forget')?.classList.toggle('hidden', !endpoint);
   $('endpoint')?.focus();
 }
@@ -823,7 +826,11 @@ function resizePrompt() { const textarea = $('prompt'); textarea.style.height = 
 $('login-form').addEventListener('submit', async (event) => {
   event.preventDefault(); $('login-error').textContent = '';
   try { await post('/api/login', { password: $('password').value }); $('password').value = ''; showApp(); await refreshSessions(); }
-  catch (error) { $('login-error').textContent = error.message; }
+  catch (error) {
+    if (nativeApp && error instanceof TypeError) {
+      showEndpointSetup('Could not reach the saved workstation address. Check your private network, then verify the address.');
+    } else $('login-error').textContent = error.message;
+  }
 });
 $('endpoint-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -840,6 +847,7 @@ $('endpoint-forget')?.addEventListener('click', () => {
   $('endpoint').focus();
 });
 $('endpoint-settings')?.addEventListener('click', () => showEndpointSetup());
+$('login-endpoint-settings')?.addEventListener('click', () => showEndpointSetup());
 $('toggle-password').addEventListener('click', () => {
   const input = $('password');
   const visible = input.type === 'text';
@@ -931,5 +939,8 @@ setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) {
     const last = sessionStorage.getItem('jcode-mobile-session');
     const targetSession = requestedSession || restoredChat?.sessionId || last;
     if (targetSession && state.sessions.some(s => s.session_id === targetSession)) await openSession(targetSession, { updateHistory: !restoredChat && !requestedSession });
-  } catch { showLogin(); }
+  } catch (error) {
+    if (nativeApp && error instanceof TypeError) showEndpointSetup('Could not reach the saved workstation address. Check your private network, then verify the address.');
+    else showLogin();
+  }
 })();
