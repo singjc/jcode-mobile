@@ -147,14 +147,14 @@ async function startService(name, service, state) {
   const current = state.processes[name];
   if (current && await ownedProcess(service, current)) {
     console.log(`${name}=ALREADY_RUNNING pid=${current.pid}`);
-    return current;
+    return { entry: current, started: false };
   }
   if (current) delete state.processes[name];
 
   const existing = await externalProcess(name, service);
   if (existing) {
     console.log(`${name}=ALREADY_RUNNING_EXTERNAL pid=${existing}`);
-    return null;
+    return { entry: null, started: false };
   }
 
   const executable = await resolveExecutable(service.command);
@@ -182,7 +182,7 @@ async function startService(name, service, state) {
   };
   state.processes[name] = entry;
   console.log(`${name}=STARTED pid=${child.pid}`);
-  return entry;
+  return { entry, started: true };
 }
 
 async function waitForBridge() {
@@ -226,12 +226,21 @@ async function waitForMobile() {
 async function up() {
   await withLock(async () => {
     const state = await readState();
-    await startService('bridge', SERVICE_DEFINITIONS.bridge, state);
-    await writeState(state);
-    await waitForBridge();
-    await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
-    await waitForMobile();
-    await writeState(state);
+    let bridge;
+    let mobile;
+    try {
+      bridge = await startService('bridge', SERVICE_DEFINITIONS.bridge, state);
+      await writeState(state);
+      await waitForBridge();
+      mobile = await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
+      await waitForMobile();
+      await writeState(state);
+    } catch (error) {
+      if (mobile?.started) await stopService('mobile', SERVICE_DEFINITIONS.mobile, state);
+      if (bridge?.started) await stopService('bridge', SERVICE_DEFINITIONS.bridge, state);
+      await writeState(state);
+      throw error;
+    }
   });
   console.log('JCode Mobile is running in the background.');
   console.log(`Open http://127.0.0.1:${Number(process.env.JCODE_MOBILE_PORT || 4173)} locally or use your existing private Tailscale setup.`);
