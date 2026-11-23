@@ -3,8 +3,12 @@
   "version": "0.1.8",
   "private": true,
   "type": "module",
-  "bin": { "jcode-mobile": "bin/jcode-mobile.mjs" },
-  "engines": { "node": ">=20" },
+  "bin": {
+    "jcode-mobile": "bin/jcode-mobile.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/server.mjs",
     "up": "node scripts/launcher.mjs up",
@@ -13,8 +17,14 @@
     "restart": "node scripts/launcher.mjs restart",
     "service": "node bin/jcode-mobile.mjs",
     "smoke": "node scripts/smoke.mjs",
+    "e2e": "playwright test",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check src/server.mjs && node --check src/jcode.mjs && node --check public/app.js && node --check scripts/launcher.mjs && node --check scripts/smoke.mjs && npm test"
+    "check": "node --check src/server.mjs && node --check src/jcode.mjs && node --check public/app.js && node --check scripts/launcher.mjs && node --check scripts/smoke.mjs && node --check scripts/e2e-server.mjs && npm test"
   },
-  "dependencies": { "@1jehuang/jcode-sdk": "^1.2.0" }
+  "dependencies": {
+    "@1jehuang/jcode-sdk": "^1.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1"
+  }
 }

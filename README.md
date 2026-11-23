@@ -115,6 +115,19 @@ The `--bg` option keeps the private HTTPS reverse proxy configured after the she
 
 Use `npm test` to run the server/adapter smoke tests; test fixtures use a **mock JCode adapter**, so they do not prove compatibility with a live daemon. The optional Tailscale server and the live JCode bridge require verification on your laptop.
 
+Run the browser suite locally after setting a temporary test password in your shell:
+
+```bash
+export JCODE_MOBILE_E2E_PASSWORD
+npm run e2e
+```
+
+The browser suite uses an isolated mock bridge and never connects to real JCode sessions. It runs in GitHub Actions on a Playwright container for desktop Chromium, Android-sized Chromium, and iPhone-sized WebKit. These projects check responsive layout, touch behavior, login persistence, Markdown tables, modal controls, attachments, and in-site navigation. Device profiles emulate browser settings and viewport behavior. They are not a replacement for tests on physical Android or iPhone hardware.
+
+The CI workflow runs unit tests and the browser matrix on pushes and pull requests. The test password is created only for the isolated CI process and is not stored in the repository. It does not expose JCode Mobile or use a real workstation bridge.
+
+Physical-device coverage is a separate optional layer. Android requires an emulator or device with ADB and Chrome remote debugging, or an Appium UiAutomator2 runner. iPhone testing requires a Mac with an iOS Simulator or connected iPhone, Safari WebDriver, or an Appium XCUITest runner. A self-hosted GitHub Actions runner can run those jobs without placing the private Mobile service on the public internet.
+
 - v0.1.0 shows a bounded recent transcript (last 120 messages). Full-history paging is future work.
 - Streaming begins for the **session you open**. If an approval arrived while the phone was offline, it might not be replayed; check the desktop JCode client for pending decisions.
 - Connected and Working are separate states. Connected means that a user client is attached. Working means that the daemon reports active work.

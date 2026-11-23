@@ -679,7 +679,7 @@ function showSessionList() {
   renderSessions();
 }
 function back() {
-  if (history.state?.jcodeMobile === 'chat' && history.length > 1) history.back();
+  if (history.state?.jcodeMobile === 'chat') history.back();
   else {
     history.replaceState({ jcodeMobile: 'list' }, '', location.href);
     showSessionList();
@@ -818,10 +818,16 @@ setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) {
     const { authenticated } = await request('/api/auth');
     if (!authenticated) { showLogin(); return; }
     showApp();
-    if (!history.state?.jcodeMobile) history.replaceState({ jcodeMobile: 'list' }, '', location.href);
+    const restoredChat = history.state?.jcodeMobile === 'chat' && history.state.sessionId
+      ? { jcodeMobile: 'chat', sessionId: history.state.sessionId }
+      : null;
+    if (restoredChat) {
+      history.replaceState({ jcodeMobile: 'list' }, '', location.href);
+      history.pushState(restoredChat, '', location.href);
+    } else if (!history.state?.jcodeMobile) history.replaceState({ jcodeMobile: 'list' }, '', location.href);
     await refreshSessions();
     const last = sessionStorage.getItem('jcode-mobile-session');
-    if (history.state?.jcodeMobile === 'chat' && history.state.sessionId && state.sessions.some(s => s.session_id === history.state.sessionId)) await openSession(history.state.sessionId, { updateHistory: false });
+    if (restoredChat && state.sessions.some(s => s.session_id === restoredChat.sessionId)) await openSession(restoredChat.sessionId, { updateHistory: false });
     else if (last && state.sessions.some(s => s.session_id === last)) await openSession(last);
   } catch { showLogin(); }
 })();
