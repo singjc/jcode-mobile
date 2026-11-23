@@ -1,0 +1,56 @@
+# Changelog
+
+All notable user-facing changes are recorded here.
+
+## Unreleased
+
+- Improved release checks and service recovery.
+- Added automated GitHub Actions release packaging.
+
+## 0.1.8 - 2026-11-21
+
+- Added safe Markdown rendering for assistant replies.
+- Grouped consecutive assistant messages into one response card.
+- Kept tool output separate from assistant responses.
+- Added mobile browser regression coverage.
+
+## 0.1.7 - 2026-11-21
+
+- Added activity filters for working and review sessions.
+- Improved startup checks for the JCode bridge and Mobile service.
+- Added clearer reconnecting and background activity states.
+
+## 0.1.6 - 2026-11-21
+
+- Added a mobile-first conversation layout.
+- Added thinking, working, tool, review, done, and reconnecting states.
+- Improved loading and empty states.
+
+## 0.1.5 - 2026-11-21
+
+- Added the `jcode-mobile service start|stop|status|restart` command.
+- Reused the background service launcher for direct and npm commands.
+
+## 0.1.4 - 2026-11-21
+
+- Added one-command background startup for the JCode bridge and Mobile service.
+- Added service status, stop, and restart commands.
+- Added startup readiness checks.
+
+## 0.1.3 - 2026-11-21
+
+- Added session filters for all, connected, working, and review sessions.
+- Added safer session switching and reconnect handling.
+- Added expandable tool output cards.
+- Added Android spacing and password visibility controls.
+
+## 0.1.2 - 2026-11-21
+
+- Separated saved, connected, working, and review session states.
+- Added session activity observation where the installed bridge supports it.
+- Preserved desktop clients when a mobile client switches sessions.
+
+## 0.1.0
+
+- Added the first private mobile dashboard for existing JCode sessions.
+- Added session history, streaming replies, prompts, approvals, and session controls.

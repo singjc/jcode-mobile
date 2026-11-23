@@ -2,6 +2,17 @@
   "name": "jcode-mobile-local",
   "version": "0.1.8",
   "private": true,
+  "files": [
+    "bin",
+    "public",
+    "scripts",
+    "src",
+    "CHANGELOG.md",
+    "README.md",
+    "docs",
+    "package.json",
+    "package-lock.json"
+  ],
   "type": "module",
   "bin": {
     "jcode-mobile": "bin/jcode-mobile.mjs"
