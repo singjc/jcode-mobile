@@ -199,6 +199,18 @@ test('distinguishes attached user sessions from agent activity, without guessing
   assert.equal((await adapter.listWithActivity())[0].live_status, 'idle');
 });
 
+test('notifies registered event listeners without changing activity handling', async () => {
+  const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async () => [] }) });
+  const received = [];
+  const release = adapter.onEvent((event) => received.push(event.ev));
+  adapter.observe({ ev: 'permission_request', session_id: 's-1' });
+  assert.deepEqual(received, ['permission_request']);
+  release();
+  adapter.observe({ ev: 'turn_done', session_id: 's-1' });
+  assert.deepEqual(received, ['permission_request']);
+  await adapter.close();
+});
+
 test('keeps a session in Background state until every background task completes', async () => {
   const sessions = [{ session_id: 'background-1', status: 'idle', user_connected: true }];
   const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async () => sessions }) });

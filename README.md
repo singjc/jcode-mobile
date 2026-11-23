@@ -20,6 +20,7 @@ JCode Mobile runs on the workstation that runs JCode. It connects to the existin
 - Shows model, provider, account, effort, usage, and reported limits when the bridge provides them.
 - Supports model and reasoning-effort changes when the bridge supports them.
 - Handles tool approval requests with explicit allow or deny actions.
+- Offers optional browser notifications for permission requests and completed turns.
 - Provides a dark responsive interface for Android Chrome and desktop browsers.
 
 ## Requirements
@@ -107,7 +108,8 @@ The browser profiles check layout and browser behavior. They are not a replaceme
 
 - Full-history paging is not implemented. The interface shows a bounded recent transcript.
 - Some activity, account, usage, and limit fields depend on the installed JCode bridge.
-- Push notifications are not implemented.
+- Browser push notifications are opt-in, require browser support and a secure origin, and depend on the local Mobile service remaining available.
+- On some mobile browsers, notifications may require installing JCode Mobile as a home-screen app.
 - Physical Android and iPhone test runners are separate from the container-based CI suite.
 - JCode Mobile is not a hosted service and does not add cloud inference.
 

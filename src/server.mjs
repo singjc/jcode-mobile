@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import * as webPush from 'web-push';
 import { JcodeAdapter } from './jcode.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,6 +32,7 @@ const MAX_ATTACHMENT_TOTAL = 16 * 1024 * 1024;
 const MAX_ATTACHMENTS = 5;
 const MAX_SEND_BODY_BYTES = 24 * 1024 * 1024;
 const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+const VAPID_SUBJECT = 'https://github.com/1jehuang/jcode-mobile';
 
 async function loadPassword(configHome) {
   await fsp.mkdir(configHome, { recursive: true, mode: 0o700 });
@@ -70,6 +72,56 @@ async function loadSessionSecret(configHome) {
   try { await fsp.writeFile(secretFile, `${secret}\n`, { flag: 'wx', mode: 0o600 }); }
   catch (error) { if (error.code !== 'EEXIST') throw error; return loadSessionSecret(configHome); }
   return secret;
+}
+
+async function loadPushKeys(configHome) {
+  const keyFile = path.join(configHome, 'push-keys.json');
+  try {
+    const keys = JSON.parse(await fsp.readFile(keyFile, 'utf8'));
+    if (typeof keys.publicKey === 'string' && typeof keys.privateKey === 'string') {
+      await fsp.chmod(keyFile, 0o600);
+      return keys;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const keys = webPush.generateVAPIDKeys();
+  await fsp.writeFile(keyFile, `${JSON.stringify(keys)}\n`, { mode: 0o600 });
+  return keys;
+}
+
+async function loadPushSubscriptions(configHome) {
+  const subscriptionFile = path.join(configHome, 'push-subscriptions.json');
+  try {
+    const entries = JSON.parse(await fsp.readFile(subscriptionFile, 'utf8'));
+    await fsp.chmod(subscriptionFile, 0o600);
+    return { file: subscriptionFile, subscriptions: new Map(Array.isArray(entries) ? entries.filter((entry) => entry?.endpoint).map((entry) => [entry.endpoint, entry]) : []) };
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return { file: subscriptionFile, subscriptions: new Map() };
+  }
+}
+
+async function savePushSubscriptions(file, subscriptions) {
+  await fsp.writeFile(file, `${JSON.stringify([...subscriptions.values()])}\n`, { mode: 0o600 });
+  await fsp.chmod(file, 0o600);
+}
+
+function normalizePushPreferences(value) {
+  return {
+    review: value?.review !== false,
+    done: value?.done !== false
+  };
+}
+
+function normalizePushSubscription(value) {
+  if (!value || typeof value !== 'object' || typeof value.endpoint !== 'string' || !/^https:\/\//.test(value.endpoint) || value.endpoint.length > 2048) throw bad('Invalid push subscription');
+  if (!value.keys || typeof value.keys.p256dh !== 'string' || typeof value.keys.auth !== 'string' || value.keys.p256dh.length > 512 || value.keys.auth.length > 512) throw bad('Invalid push subscription keys');
+  return {
+    endpoint: value.endpoint,
+    expirationTime: Number.isFinite(value.expirationTime) ? value.expirationTime : null,
+    keys: { p256dh: value.keys.p256dh, auth: value.keys.auth }
+  };
 }
 
 async function bodyJson(req, maxBytes = 16_384) {
@@ -139,8 +191,45 @@ function safeHistoryImages(images) {
 export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1' } = {}) {
   const { password, passFile } = await loadPassword(configHome);
   const sessionSecret = await loadSessionSecret(configHome);
+  const vapidKeys = await loadPushKeys(configHome);
+  webPush.setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
+  const pushState = await loadPushSubscriptions(configHome);
   const failures = new Map();
   const events = new Set();
+  const sessionLabels = new Map();
+
+  async function notifyPush(event) {
+    if (!['permission_request', 'turn_done'].includes(event?.ev) || typeof event.session_id !== 'string') return;
+    const kind = event.ev === 'permission_request' ? 'review' : 'done';
+    const label = sessionLabels.get(event.session_id) || 'JCode session';
+    const payload = JSON.stringify({
+      title: kind === 'review' ? `Review needed · ${label}` : `Response ready · ${label}`,
+      body: kind === 'review' ? 'JCode is waiting for your permission.' : 'JCode has a new response or background update.',
+      data: { url: `/?session=${encodeURIComponent(event.session_id)}`, sessionId: event.session_id },
+      tag: `jcode-${event.session_id}-${kind}`
+    });
+    let changed = false;
+    await Promise.all([...pushState.subscriptions.values()].map(async (entry) => {
+      if (entry.preferences?.[kind] === false) return;
+      try {
+        const { preferences: _preferences, ...subscription } = entry;
+        await webPush.sendNotification(subscription, payload, { TTL: 3600 });
+        entry.lastUsedAt = Date.now();
+        changed = true;
+      } catch (error) {
+        if ([404, 410].includes(error.statusCode)) {
+          pushState.subscriptions.delete(entry.endpoint);
+          changed = true;
+        }
+      }
+    }));
+    if (changed) await savePushSubscriptions(pushState.file, pushState.subscriptions).catch(() => {});
+  }
+
+  const removeEventListener = typeof adapter.onEvent === 'function'
+    ? adapter.onEvent((event) => { void notifyPush(event); })
+    : () => {};
+  if (pushState.subscriptions.size) await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
 
   async function handler(req, res) {
     try {
@@ -183,7 +272,31 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       });
       if (route.startsWith('/api/')) {
         if (!authenticated) return json(res, 401, { error: 'Sign in to your local JCode Mobile dashboard.' });
-        if (route === '/api/sessions' && method === 'GET') return json(res, 200, { sessions: await (adapter.listWithActivity ? adapter.listWithActivity() : adapter.list()) });
+        if (route === '/api/sessions' && method === 'GET') {
+          const sessions = await (adapter.listWithActivity ? adapter.listWithActivity() : adapter.list());
+          for (const session of sessions) if (typeof session?.session_id === 'string') sessionLabels.set(session.session_id, session.title || session.agent_label || 'JCode session');
+          return json(res, 200, { sessions });
+        }
+        if (route === '/api/push/config' && method === 'GET') {
+          const endpoint = url.searchParams.get('endpoint');
+          const existing = endpoint ? pushState.subscriptions.get(endpoint) : null;
+          return json(res, 200, { available: true, publicKey: vapidKeys.publicKey, public_key: vapidKeys.publicKey, subscribed: !!existing, preferences: existing?.preferences || normalizePushPreferences() });
+        }
+        if (route === '/api/push/subscribe' && method === 'POST') {
+          const body = await bodyJson(req, 32_768);
+          const subscription = normalizePushSubscription(body.subscription || body);
+          pushState.subscriptions.set(subscription.endpoint, { ...subscription, preferences: normalizePushPreferences(body.preferences), createdAt: pushState.subscriptions.get(subscription.endpoint)?.createdAt || Date.now(), lastUsedAt: Date.now() });
+          await savePushSubscriptions(pushState.file, pushState.subscriptions);
+          await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
+          return json(res, 200, { subscribed: true, preferences: pushState.subscriptions.get(subscription.endpoint).preferences });
+        }
+        if (route === '/api/push/unsubscribe' && method === 'POST') {
+          const body = await bodyJson(req, 8_192);
+          if (typeof body.endpoint !== 'string' || !body.endpoint.startsWith('https://')) throw bad('Invalid push endpoint');
+          pushState.subscriptions.delete(body.endpoint);
+          await savePushSubscriptions(pushState.file, pushState.subscriptions);
+          return json(res, 200, { subscribed: false });
+        }
         if (route === '/api/sessions' && method === 'POST') {
           const b = await bodyJson(req);
           if (typeof b.path !== 'string' || !path.isAbsolute(b.path) || b.path.length > 1000) throw bad('Enter an absolute working-directory path');
@@ -285,7 +398,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       }
       if (method !== 'GET' && method !== 'HEAD') throw bad('Method not allowed', 405);
       // No user-controlled arbitrary file reads. Only a fixed public allowlist.
-      const publicFiles = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/manifest.json': 'manifest.json', '/icon.svg': 'icon.svg' };
+      const publicFiles = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/sw.js': 'sw.js', '/manifest.json': 'manifest.json', '/icon.svg': 'icon.svg' };
       const file = publicFiles[route];
       if (!file) throw bad('Not found', 404);
       const bytes = await fsp.readFile(path.join(STATIC, file));
@@ -302,6 +415,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
   const server = http.createServer(handler);
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
   return { server, passFile, address: server.address(), close: () => new Promise((resolve) => {
+    removeEventListener();
     for (const close of events) close();
     Promise.resolve(adapter.close?.()).finally(() => server.close(resolve));
   }) };

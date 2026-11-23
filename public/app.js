@@ -3,7 +3,48 @@ const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
 const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null, backgroundTasks: new Map(), backgroundReason: '' };
 let toastTimer;
+let pushRegistration;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
+function base64ToBytes(value) {
+  const normalized = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
+  const decoded = atob(normalized);
+  return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+}
+function pushStatus() {
+  if (!('Notification' in window)) return 'Notifications are not supported in this browser.';
+  if (Notification.permission === 'denied') return 'Notifications are blocked in this browser.';
+  return pushRegistration?.pushManager ? 'Notifications are off.' : 'Notifications are not set up.';
+}
+async function registerPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Web Push is not supported in this browser');
+  pushRegistration ||= await navigator.serviceWorker.register('/sw.js');
+  return pushRegistration;
+}
+async function togglePushNotifications() {
+  const statusText = $('notification-status');
+  const button = $('notification-toggle');
+  button.disabled = true;
+  try {
+    const registration = await registerPush();
+    const existing = await registration.pushManager.getSubscription();
+    if (existing) {
+      await post('/api/push/unsubscribe', { endpoint: existing.endpoint });
+      await existing.unsubscribe();
+      statusText.textContent = 'Notifications are off.';
+      button.textContent = 'Enable notifications';
+      return;
+    }
+    const config = await request('/api/push/config');
+    if (!config?.publicKey) throw new Error('Notifications are not available');
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') { statusText.textContent = 'Notifications are off.'; return; }
+    const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64ToBytes(config.publicKey) });
+    await post('/api/push/subscribe', subscription.toJSON());
+    statusText.textContent = 'Notifications are on.';
+    button.textContent = 'Turn off notifications';
+  } catch (error) { statusText.textContent = error.message; }
+  finally { button.disabled = false; }
+}
 async function request(route, options = {}) {
   const response = await fetch(route, {
     credentials: 'same-origin', cache: 'no-store',
@@ -806,6 +847,20 @@ $('new-form').addEventListener('submit', async (event) => {
   try { const { session } = await post('/api/sessions', { path: $('new-path').value.trim() }); $('new-dialog').close(); await refreshSessions(); await openSession(session.session_id); }
   catch (error) { toast(error.message); }
 });
+$('notification-settings').addEventListener('click', async () => {
+  const dialog = $('notification-dialog');
+  $('notification-status').textContent = pushStatus();
+  try {
+    const registration = await registerPush();
+    const subscription = await registration.pushManager.getSubscription();
+    $('notification-status').textContent = subscription ? 'Notifications are on.' : pushStatus();
+    $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
+  } catch (error) { $('notification-status').textContent = error.message; }
+  dialog.showModal();
+});
+$('notification-toggle').addEventListener('click', togglePushNotifications);
+$('notification-close').addEventListener('click', () => $('notification-dialog').close());
+$('notification-dialog').addEventListener('click', (event) => { if (event.target === $('notification-dialog')) $('notification-dialog').close(); });
 $('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.streamGeneration++; state.active = null; showLogin(); });
 window.addEventListener('popstate', () => {
   if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) openSession(history.state.sessionId, { updateHistory: false });
@@ -821,13 +876,14 @@ setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) {
     const restoredChat = history.state?.jcodeMobile === 'chat' && history.state.sessionId
       ? { jcodeMobile: 'chat', sessionId: history.state.sessionId }
       : null;
+    const requestedSession = new URLSearchParams(location.search).get('session');
     if (restoredChat) {
       history.replaceState({ jcodeMobile: 'list' }, '', location.href);
       history.pushState(restoredChat, '', location.href);
     } else if (!history.state?.jcodeMobile) history.replaceState({ jcodeMobile: 'list' }, '', location.href);
     await refreshSessions();
     const last = sessionStorage.getItem('jcode-mobile-session');
-    if (restoredChat && state.sessions.some(s => s.session_id === restoredChat.sessionId)) await openSession(restoredChat.sessionId, { updateHistory: false });
-    else if (last && state.sessions.some(s => s.session_id === last)) await openSession(last);
+    const targetSession = requestedSession || restoredChat?.sessionId || last;
+    if (targetSession && state.sessions.some(s => s.session_id === targetSession)) await openSession(targetSession, { updateHistory: !restoredChat && !requestedSession });
   } catch { showLogin(); }
 })();

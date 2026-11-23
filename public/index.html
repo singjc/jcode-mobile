@@ -37,7 +37,7 @@
       <header class="side-top">
         <div class="brand-mark">J<span>›</span></div>
         <div class="brand-copy"><strong>JCode</strong><small>MOBILE</small></div>
-        <button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button>
+        <div class="side-actions"><button class="icon-btn" id="notification-settings" title="Notification settings" aria-label="Notification settings" aria-haspopup="dialog">♢</button><button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button></div>
       </header>
       <section class="machine-panel">
         <div class="machine-icon">⌘</div>
@@ -121,6 +121,14 @@
       <label for="new-path">Working directory</label>
       <input id="new-path" placeholder="/home/you/Documents/github/project" required>
       <div class="modal-actions"><button type="button" id="new-cancel" class="secondary">Cancel</button><button class="primary" type="submit" id="new-create">Create session</button></div>
+    </form>
+  </dialog>
+  <dialog id="notification-dialog" aria-labelledby="notification-dialog-title">
+    <form method="dialog" class="modal-form" id="notification-form">
+      <h2 id="notification-dialog-title">Notifications</h2>
+      <p class="muted">Choose whether JCode Mobile can notify you about updates. Notifications stay off until you enable them.</p>
+      <p id="notification-status" class="notification-status" role="status" aria-live="polite">Notifications are off.</p>
+      <div class="modal-actions"><button type="button" id="notification-close" class="secondary">Close</button><button type="button" id="notification-toggle" class="primary">Enable notifications</button></div>
     </form>
   </dialog>
 </body>

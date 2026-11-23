@@ -6,6 +6,7 @@ All notable user-facing changes are recorded here.
 
 - Improved release checks and service recovery.
 - Added automated GitHub Actions release packaging.
+- Added optional browser push notifications for permission requests and completed turns.
 
 ## 0.1.8 - 2026-11-21
 

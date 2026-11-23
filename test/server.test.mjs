@@ -84,6 +84,39 @@ test('authenticated workflow: list, history, send, permission, stop, rename, new
   } finally { await app.close(); }
 });
 
+test('provides opt-in push configuration and subscription lifecycle', async () => {
+  const app = await fixture();
+  try {
+    const denied = await fetch(app.base + '/api/push/config');
+    assert.equal(denied.status, 401);
+    const login = await app.post('/api/login', { password: app.password });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const config = await fetch(app.base + '/api/push/config', { headers: { Cookie: cookie } });
+    assert.equal(config.status, 200);
+    const pushConfig = await config.json();
+    assert.equal(pushConfig.available, true);
+    assert.equal(typeof pushConfig.publicKey, 'string');
+    assert.equal(pushConfig.publicKey.length > 20, true);
+    assert.deepEqual(pushConfig.preferences, { review: true, done: true });
+
+    const subscription = {
+      endpoint: 'https://push.example.test/subscription-1',
+      expirationTime: null,
+      keys: { p256dh: 'public-key', auth: 'auth-key' }
+    };
+    const subscribed = await app.post('/api/push/subscribe', subscription, cookie);
+    assert.equal(subscribed.status, 200);
+    assert.deepEqual((await subscribed.json()).preferences, { review: true, done: true });
+    const subscribedConfig = await fetch(`${app.base}/api/push/config?endpoint=${encodeURIComponent(subscription.endpoint)}`, { headers: { Cookie: cookie } });
+    assert.equal((await subscribedConfig.json()).subscribed, true);
+
+    const unsubscribed = await app.post('/api/push/unsubscribe', { endpoint: subscription.endpoint }, cookie);
+    assert.equal(unsubscribed.status, 200);
+    const finalConfig = await fetch(`${app.base}/api/push/config?endpoint=${encodeURIComponent(subscription.endpoint)}`, { headers: { Cookie: cookie } });
+    assert.equal((await finalConfig.json()).subscribed, false);
+  } finally { await app.close(); }
+});
+
 test('accepts image attachments and stages other files inside the session workspace', async () => {
   const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-upload-test-'));
   const workdir = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-upload-work-'));
@@ -211,6 +244,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /effort-select/);
     assert.match(html, /id="file-upload"/);
     assert.match(html, /attachment-list/);
+    assert.match(html, /notification-settings/);
+    assert.match(html, /notification-dialog/);
+    assert.match(html, /notification-toggle/);
     const script = await (await fetch(app.base + '/app.js')).text();
     assert.match(script, /function renderMarkdown/);
     assert.match(script, /function splitTableRow/);
@@ -246,6 +282,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /function readAttachment/);
     assert.match(script, /attachments/);
     assert.match(script, /stream_unavailable/);
+    assert.match(script, /registerPush/);
+    assert.match(script, /api\/push\/subscribe/);
+    assert.match(script, /notification-settings/);
     assert.doesNotMatch(script, /innerHTML/);
     const style = await (await fetch(app.base + '/style.css')).text();
     assert.match(style, /\.markdown-code/);
@@ -268,6 +307,11 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /overflow-anchor: none/);
     assert.match(style, /\.chat-figure/);
     assert.match(style, /\.attach-button/);
+    assert.match(style, /\.side-actions/);
+    assert.match(style, /\.notification-status/);
+    const serviceWorker = await fetch(app.base + '/sw.js');
+    assert.equal(serviceWorker.status, 200);
+    assert.match(await serviceWorker.text(), /showNotification/);
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }

@@ -24,6 +24,7 @@ export class JcodeAdapter {
     this.globalWatcher = null;
     this.globalUnsupported = false;
     this.presenceBaseline = new Map();
+    this.eventListeners = new Set();
   }
   async getClient() {
     if (this.client) return this.client;
@@ -240,8 +241,16 @@ export class JcodeAdapter {
     if (/input|prompt/.test(text)) return 'Waiting for input';
     return null;
   }
+  onEvent(listener) {
+    if (typeof listener !== 'function') return () => {};
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
+  }
   observe(event, source = 'session') {
     if (typeof event?.session_id !== 'string' || !event.session_id) return;
+    for (const listener of this.eventListeners) {
+      try { listener(event); } catch { /* Notification listeners cannot interrupt session handling. */ }
+    }
     let activity;
     if (event.ev === 'model_info' || event.ev === 'runtime_info') {
       const previous = this.selected.get(event.session_id) || {};
@@ -484,5 +493,6 @@ export class JcodeAdapter {
     this.selected.clear();
     this.background.clear();
     this.activityDetails.clear();
+    this.eventListeners.clear();
   }
 }
