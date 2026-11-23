@@ -771,10 +771,14 @@ function back() {
     showSessionList();
   }
 }
-function nativeBack() {
+function nativeBack(event = {}) {
   const openDialog = [...document.querySelectorAll('dialog[open]')].at(-1);
   if (openDialog) { openDialog.close(); return; }
-  if (history.state?.jcodeMobile === 'chat' || state.active || app.classList.contains('in-chat')) { back(); return; }
+  if (history.state?.jcodeMobile === 'chat' || state.active || app.classList.contains('in-chat')) {
+    if (event.canGoBack === false && history.state?.jcodeMobile !== 'chat') { capacitorApp?.exitApp?.(); return; }
+    back();
+    return;
+  }
   capacitorApp?.exitApp?.();
 }
 async function submit() {
