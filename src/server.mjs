@@ -19,6 +19,7 @@ const HEADERS = {
   'Cache-Control': 'no-store'
 };
 const COOKIE_NAME = 'jcode_mobile_sid';
+const NATIVE_ORIGINS = new Set(['capacitor://localhost', 'https://localhost']);
 const sha = (str) => createHash('sha256').update(str).digest();
 const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -236,8 +237,19 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname;
       const method = req.method;
+      const origin = req.headers.origin || '';
+      const nativeOrigin = NATIVE_ORIGINS.has(origin);
+      if (nativeOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Vary', 'Origin');
+      }
+      if (nativeOrigin && method === 'OPTIONS' && route.startsWith('/api/')) {
+        return json(res, 204, null);
+      }
       if (method === 'POST') {
-        const origin = req.headers.origin;
         let originHost = '';
         try { originHost = new URL(origin).host; } catch { /* fail closed */ }
         // Tailscale Serve may preserve Host or forward the external HTTPS host.
@@ -245,7 +257,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         if (req.headers['x-forwarded-proto'] === 'https' && typeof req.headers['x-forwarded-host'] === 'string') {
           allowedHosts.push(req.headers['x-forwarded-host']);
         }
-        if (!originHost || !allowedHosts.includes(originHost)) throw bad('Cross-origin request denied', 403);
+        if (!nativeOrigin && (!originHost || !allowedHosts.includes(originHost))) throw bad('Cross-origin request denied', 403);
       }
       const cookie = (req.headers.cookie || '').split(';').map((x) => x.trim())
         .find((x) => x.startsWith(COOKIE_NAME + '='))?.slice(COOKIE_NAME.length + 1);
@@ -262,14 +274,19 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           throw bad('Incorrect access password', 401);
         }
         failures.delete(ip);
-        const secure = req.headers['x-forwarded-proto'] === 'https';
+        const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
+        const sameSite = nativeOrigin ? 'None' : 'Strict';
         return json(res, 200, { authenticated: true }, {
-          'Set-Cookie': `${COOKIE_NAME}=${sessionSecret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`
+          'Set-Cookie': `${COOKIE_NAME}=${sessionSecret}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`
         });
       }
-      if (route === '/api/logout' && method === 'POST') return json(res, 200, { authenticated: false }, {
-        'Set-Cookie': `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`
-      });
+      if (route === '/api/logout' && method === 'POST') {
+        const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
+        const sameSite = nativeOrigin ? 'None' : 'Strict';
+        return json(res, 200, { authenticated: false }, {
+          'Set-Cookie': `${COOKIE_NAME}=; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=0${secure ? '; Secure' : ''}`
+        });
+      }
       if (route.startsWith('/api/')) {
         if (!authenticated) return json(res, 401, { error: 'Sign in to your local JCode Mobile dashboard.' });
         if (route === '/api/sessions' && method === 'GET') {

@@ -52,6 +52,36 @@ test('private by default; password persists in owner-only file', async () => {
   } finally { await app.close(); }
 });
 
+test('supports credentialed native app login without widening browser CORS', async () => {
+  const app = await fixture();
+  try {
+    const origin = 'https://localhost';
+    const preflight = await fetch(app.base + '/api/auth', {
+      method: 'OPTIONS',
+      headers: { Origin: origin, 'Access-Control-Request-Method': 'GET' }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true');
+
+    const login = await app.post('/api/login', { password: app.password }, '', origin);
+    assert.equal(login.status, 200);
+    assert.equal(login.headers.get('access-control-allow-origin'), origin);
+    assert.equal(login.headers.get('access-control-allow-credentials'), 'true');
+    assert.match(login.headers.get('set-cookie'), /SameSite=None/);
+    assert.match(login.headers.get('set-cookie'), /Secure/);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const logout = await app.post('/api/logout', {}, cookie, origin);
+    assert.equal(logout.status, 200);
+    assert.match(logout.headers.get('set-cookie'), /SameSite=None/);
+    assert.match(logout.headers.get('set-cookie'), /Secure/);
+
+    const browserOrigin = 'https://not-the-workstation.example';
+    const denied = await app.post('/api/login', { password: app.password }, '', browserOrigin);
+    assert.equal(denied.status, 403);
+  } finally { await app.close(); }
+});
+
 test('authenticated workflow: list, history, send, permission, stop, rename, new', async () => {
   const app = await fixture();
   try {
@@ -247,6 +277,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /notification-settings/);
     assert.match(html, /notification-dialog/);
     assert.match(html, /notification-toggle/);
+    assert.match(html, /endpoint-setup/);
+    assert.match(html, /endpoint-form/);
+    assert.match(html, /endpoint-settings/);
     const script = await (await fetch(app.base + '/app.js')).text();
     assert.match(script, /function renderMarkdown/);
     assert.match(script, /function splitTableRow/);
@@ -283,6 +316,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /attachments/);
     assert.match(script, /stream_unavailable/);
     assert.match(script, /registerPush/);
+    assert.match(script, /jcode-mobile-endpoint/);
+    assert.match(script, /withCredentials/);
     assert.match(script, /api\/push\/subscribe/);
     assert.match(script, /notification-settings/);
     assert.doesNotMatch(script, /innerHTML/);

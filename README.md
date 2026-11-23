@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/singjc/jcode-mobile/actions/workflows/ci.yml/badge.svg)](https://github.com/singjc/jcode-mobile/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/singjc/jcode-mobile?display_name=tag&sort=semver&label=release)](https://github.com/singjc/jcode-mobile/releases)
-[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
 A private, mobile-first web client for existing JCode sessions.
 
@@ -26,7 +26,7 @@ JCode Mobile runs on the workstation that runs JCode. It connects to the existin
 ## Requirements
 
 - Linux workstation with JCode installed and signed in.
-- Node.js 20 or newer.
+- Node.js 22 or newer.
 - npm.
 - A JCode installation that provides `jcode api-bridge`.
 - Tailscale on the workstation and phone for private remote access.
@@ -81,7 +81,25 @@ npm run service -- stop
 
 The launcher manages only services that it started. It leaves an external JCode bridge alone. If it finds an old Mobile process without the current health endpoint, it refreshes Mobile without restarting the bridge.
 
-## Private phone access
+## Installed mobile apps
+
+The same `public/` client can run in a browser or as an installed Capacitor app. The browser option remains the simplest choice and works through a private Tailscale Serve address. The installed app keeps the client on the device and asks for the private HTTPS workstation address on first launch.
+
+Build the native project files after installing dependencies:
+
+```bash
+npm ci
+npm run cap:sync
+```
+
+Open the Android project in Android Studio or the iOS project in Xcode:
+
+```bash
+npm run cap:android
+npm run cap:ios
+```
+
+The native apps still require the workstation JCode Mobile service and bridge to be running. Native builds are not signed or published by this repository. Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Browser push notifications are web-only for now.
 
 JCode Mobile listens on localhost by default. For private access from a phone, use a private Tailscale network:
 
@@ -106,6 +124,7 @@ The browser profiles check layout and browser behavior. They are not a replaceme
 
 ## Current limits
 
+- The installed Android and iOS targets use the same web client, but native push notification integration is not included yet.
 - Full-history paging is not implemented. The interface shows a bounded recent transcript.
 - Some activity, account, usage, and limit fields depend on the installed JCode bridge.
 - Browser push notifications are opt-in, require browser support and a secure origin, and depend on the local Mobile service remaining available.

@@ -13,6 +13,21 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <div id="endpoint-setup" class="login-shell hidden">
+    <div class="login-panel">
+      <div class="brand-symbol">J<span>›</span></div>
+      <p class="eyebrow">PRIVATE WORKSPACE</p>
+      <h1>Connect your workstation</h1>
+      <p class="muted">Enter the private HTTPS address for JCode Mobile on your workstation. This app connects directly over your private network.</p>
+      <form id="endpoint-form">
+        <label for="endpoint">Workstation address</label>
+        <input id="endpoint" type="url" inputmode="url" autocomplete="url" required placeholder="https://your-workstation.example">
+        <button class="primary wide" type="submit">Continue <span>→</span></button>
+      </form>
+      <div id="endpoint-error" class="error-text" role="alert"></div>
+      <p class="tiny muted">Use the HTTPS Tailscale address for the workstation running JCode Mobile.</p>
+    </div>
+  </div>
   <div id="login" class="login-shell hidden">
     <div class="login-panel">
       <div class="brand-symbol">J<span>›</span></div>
@@ -37,12 +52,12 @@
       <header class="side-top">
         <div class="brand-mark">J<span>›</span></div>
         <div class="brand-copy"><strong>JCode</strong><small>MOBILE</small></div>
-        <div class="side-actions"><button class="icon-btn" id="notification-settings" title="Notification settings" aria-label="Notification settings" aria-haspopup="dialog">♢</button><button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button></div>
+        <div class="side-actions"><button class="icon-btn web-only" id="notification-settings" title="Notification settings" aria-label="Notification settings" aria-haspopup="dialog">♢</button><button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button></div>
       </header>
       <section class="machine-panel">
         <div class="machine-icon">⌘</div>
         <div class="machine-copy"><strong>Local workstation</strong><span><i id="connection-dot" class="dot dot-neutral"></i><span id="connection-text">Connecting…</span></span></div>
-        <button id="refresh" class="icon-btn" title="Refresh session list" aria-label="Refresh sessions">↻</button>
+        <div class="machine-actions"><button id="endpoint-settings" class="icon-btn native-only hidden" title="Change workstation address" aria-label="Change workstation address">⚙</button><button id="refresh" class="icon-btn" title="Refresh session list" aria-label="Refresh sessions">↻</button></div>
       </section>
       <section class="stat-strip" aria-label="Session summary">
         <div><strong id="stat-total">—</strong><span>Saved</span></div>

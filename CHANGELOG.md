@@ -6,6 +6,8 @@ All notable user-facing changes are recorded here.
 
 - Improved release checks and service recovery.
 - Added automated GitHub Actions release packaging.
+- Added Capacitor Android and iOS project targets with native first-run workstation endpoint setup.
+- Added credentialed native API support for the private HTTPS workstation endpoint.
 - Added optional browser push notifications for permission requests and completed turns.
 
 ## 0.1.8 - 2026-11-21

@@ -1,10 +1,30 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
+const endpointSetup = $('endpoint-setup');
+const nativeApp = location.protocol === 'capacitor:' || (location.protocol === 'https:' && location.hostname === 'localhost' && !location.port);
+if (nativeApp) document.documentElement.classList.add('native-app');
 const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null, backgroundTasks: new Map(), backgroundReason: '' };
 let toastTimer;
 let pushRegistration;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
+function normalizeEndpoint(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Use an HTTPS workstation address.');
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch (error) {
+    if (error.message === 'Use an HTTPS workstation address.') throw error;
+    throw new Error('Enter a valid HTTPS workstation address.');
+  }
+}
+function storedEndpoint() { return localStorage.getItem('jcode-mobile-endpoint') || ''; }
+function apiRoute(route) {
+  if (!nativeApp) return route;
+  const endpoint = storedEndpoint();
+  if (!endpoint) throw new Error('Set the workstation address first.');
+  return `${endpoint}${route}`;
+}
 function base64ToBytes(value) {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4);
   const decoded = atob(normalized);
@@ -16,6 +36,7 @@ function pushStatus() {
   return pushRegistration?.pushManager ? 'Notifications are off.' : 'Notifications are not set up.';
 }
 async function registerPush() {
+  if (nativeApp) throw new Error('Browser push notifications are not configured in the native app.');
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Web Push is not supported in this browser');
   pushRegistration ||= await navigator.serviceWorker.register('/sw.js');
   return pushRegistration;
@@ -46,15 +67,15 @@ async function togglePushNotifications() {
   finally { button.disabled = false; }
 }
 async function request(route, options = {}) {
-  const response = await fetch(route, {
-    credentials: 'same-origin', cache: 'no-store',
+  const response = await fetch(apiRoute(route), {
+    credentials: nativeApp ? 'include' : 'same-origin', cache: 'no-store',
     ...options,
-    ...(options.body ? { headers: { 'Content-Type': 'application/json' } } : {})
+    ...(options.body ? { headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } } : {})
   });
   let data;
   try { data = await response.json(); } catch { throw new Error('Unexpected server response'); }
   if (!response.ok) {
-    if (response.status === 401) { login.classList.remove('hidden'); app.classList.add('hidden'); }
+    if (response.status === 401) { showLogin(); }
     const error = new Error(data.error || `Request failed (${response.status})`);
     error.status = response.status;
     throw error;
@@ -299,7 +320,14 @@ function transcriptNearBottom() {
 }
 function scrollTranscript() { const transcript = $('transcript'); transcript.scrollTop = transcript.scrollHeight; }
 function connection(good, text) { $('connection-text').textContent = text; $('connection-dot').className = 'dot ' + (good ? 'dot-good' : 'dot-bad'); }
-function showLogin() { login.classList.remove('hidden'); app.classList.add('hidden'); }
+function showEndpointSetup() {
+  endpointSetup?.classList.remove('hidden');
+  login.classList.add('hidden');
+  app.classList.add('hidden');
+  if ($('endpoint')) $('endpoint').value = storedEndpoint();
+  $('endpoint')?.focus();
+}
+function showLogin() { endpointSetup?.classList.add('hidden'); login.classList.remove('hidden'); app.classList.add('hidden'); }
 function showApp() { login.classList.add('hidden'); app.classList.remove('hidden'); }
 function renderSessions() {
   const q = $('search').value.toLowerCase();
@@ -641,7 +669,7 @@ function updateTool(event, id) {
 function connectStream(id) {
   state.eventSource?.close();
   const generation = ++state.streamGeneration;
-  const source = new EventSource(`/api/sessions/${encodeURIComponent(id)}/stream`);
+  const source = new EventSource(apiRoute(`/api/sessions/${encodeURIComponent(id)}/stream`), nativeApp ? { withCredentials: true } : undefined);
   state.eventSource = source;
   const current = () => state.active === id && state.eventSource === source && state.streamGeneration === generation;
   source.addEventListener('message', (message) => {
@@ -795,6 +823,15 @@ $('login-form').addEventListener('submit', async (event) => {
   try { await post('/api/login', { password: $('password').value }); $('password').value = ''; showApp(); await refreshSessions(); }
   catch (error) { $('login-error').textContent = error.message; }
 });
+$('endpoint-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  try {
+    localStorage.setItem('jcode-mobile-endpoint', normalizeEndpoint($('endpoint').value));
+    $('endpoint-error').textContent = '';
+    location.reload();
+  } catch (error) { $('endpoint-error').textContent = error.message; }
+});
+$('endpoint-settings')?.addEventListener('click', () => showEndpointSetup());
 $('toggle-password').addEventListener('click', () => {
   const input = $('password');
   const visible = input.type === 'text';
@@ -870,6 +907,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !a
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);
 (async () => {
   try {
+    if (nativeApp && !storedEndpoint()) { showEndpointSetup(); return; }
     const { authenticated } = await request('/api/auth');
     if (!authenticated) { showLogin(); return; }
     showApp();

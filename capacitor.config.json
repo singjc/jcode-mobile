@@ -1,0 +1,6 @@
+{
+  "appId": "com.jcode.mobile",
+  "appName": "JCode Mobile",
+  "webDir": "public",
+  "bundledWebRuntime": false
+}
