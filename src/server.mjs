@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import * as webPush from 'web-push';
 import { JcodeAdapter } from './jcode.mjs';
+import { loadNativePushDevices, loadNativePushProviders, nativePushStatus, normalizeNativePushDevice, saveNativePushDevices, sendNativePush } from './native-push.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATIC = path.join(ROOT, 'public');
@@ -195,7 +196,8 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
   const vapidKeys = await loadPushKeys(configHome);
   webPush.setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
   const pushState = await loadPushSubscriptions(configHome);
-  const nativePushRegistrations = new Map();
+  const nativePushState = await loadNativePushDevices(configHome);
+  const nativePushProviders = await loadNativePushProviders();
   const failures = new Map();
   const events = new Set();
   const sessionLabels = new Map();
@@ -226,12 +228,27 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       }
     }));
     if (changed) await savePushSubscriptions(pushState.file, pushState.subscriptions).catch(() => {});
+    const nativeResults = await sendNativePush(nativePushProviders, nativePushState.devices, {
+      kind,
+      title: kind === 'review' ? `Review needed · ${label}` : `Response ready · ${label}`,
+      body: kind === 'review' ? 'JCode is waiting for your permission.' : 'JCode has a new response or background update.',
+      data: { url: `/?session=${encodeURIComponent(event.session_id)}`, sessionId: event.session_id }
+    });
+    let nativeChanged = false;
+    for (const result of nativeResults) {
+      if (result.ok) continue;
+      if ([404, 410].includes(result.error?.statusCode) || result.error?.providerData?.error?.status === 'UNREGISTERED') {
+        nativePushState.devices.delete(`${result.device.platform}:${result.device.token}`);
+        nativeChanged = true;
+      }
+    }
+    if (nativeChanged) await saveNativePushDevices(nativePushState.file, nativePushState.devices).catch(() => {});
   }
 
   const removeEventListener = typeof adapter.onEvent === 'function'
     ? adapter.onEvent((event) => { void notifyPush(event); })
     : () => {};
-  if (pushState.subscriptions.size) await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
+  if (pushState.subscriptions.size || nativePushState.devices.size) await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
 
   async function handler(req, res) {
     try {
@@ -302,16 +319,23 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         }
         if (route === '/api/push/register' && method === 'POST') {
           const body = await bodyJson(req, 16_384);
-          if (!['android', 'ios'].includes(body.platform) || typeof body.token !== 'string' || body.token.length < 1 || body.token.length > 4096) throw bad('Invalid native push registration');
-          const preferences = normalizePushPreferences(body.preferences);
-          nativePushRegistrations.set(`${body.platform}:${body.token}`, { platform: body.platform, token: body.token, preferences, updatedAt: Date.now() });
-          return json(res, 200, { registered: true, platform: body.platform, preferences });
+          const device = normalizeNativePushDevice(body);
+          const key = `${device.platform}:${device.token}`;
+          const previous = nativePushState.devices.get(key);
+          nativePushState.devices.set(key, { ...device, createdAt: previous?.createdAt || Date.now(), updatedAt: Date.now(), lastUsedAt: previous?.lastUsedAt || null });
+          await saveNativePushDevices(nativePushState.file, nativePushState.devices);
+          await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
+          return json(res, 200, { registered: true, platform: device.platform, preferences: device.preferences, providerConfigured: !!nativePushProviders[device.platform === 'android' ? 'fcm' : 'apns'] });
         }
         if (route === '/api/push/unregister' && method === 'POST') {
           const body = await bodyJson(req, 16_384);
-          if (!['android', 'ios'].includes(body.platform) || typeof body.token !== 'string' || body.token.length < 1 || body.token.length > 4096) throw bad('Invalid native push registration');
-          nativePushRegistrations.delete(`${body.platform}:${body.token}`);
+          const device = normalizeNativePushDevice(body);
+          nativePushState.devices.delete(`${device.platform}:${device.token}`);
+          await saveNativePushDevices(nativePushState.file, nativePushState.devices);
           return json(res, 200, { registered: false });
+        }
+        if (route === '/api/push/native-status' && method === 'GET') {
+          return json(res, 200, nativePushStatus(nativePushProviders, nativePushState.devices));
         }
         if (route === '/api/push/subscribe' && method === 'POST') {
           const body = await bodyJson(req, 32_768);

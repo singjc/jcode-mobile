@@ -20,7 +20,7 @@ JCode Mobile runs on the workstation that runs JCode. It connects to the existin
 - Shows model, provider, account, effort, usage, and reported limits when the bridge provides them.
 - Supports model and reasoning-effort changes when the bridge supports them.
 - Handles tool approval requests with explicit allow or deny actions.
-- Offers optional browser notifications for permission requests and completed turns.
+- Offers optional browser or native notifications for permission requests and completed turns.
 - Provides a dark responsive interface for Android Chrome and desktop browsers.
 
 ## Requirements
@@ -101,7 +101,7 @@ npm run cap:android
 npm run cap:ios
 ```
 
-The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include a debug APK for device testing. Production Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Browser push notifications are web-only for now.
+The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include a debug APK for device testing. Production Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Native push setup is documented in [Native push notifications](docs/NATIVE_PUSH.md).
 
 To install an Android test build, open the latest alpha release on the repository release page and download the APK asset. Android may ask you to allow installation from the browser or file manager used to open it. Alpha APKs are for private testing only.
 
@@ -128,15 +128,16 @@ The browser profiles check layout and browser behavior. They are not a replaceme
 
 ## Current limits
 
-- The installed Android and iOS targets use the same web client, but native push notification integration is not included yet.
+- Native push notifications require Firebase configuration for Android or APNs signing and credentials for iOS. See [Native push notifications](docs/NATIVE_PUSH.md).
 - Full-history paging is not implemented. The interface shows a bounded recent transcript.
 - Some activity, account, usage, and limit fields depend on the installed JCode bridge.
-- Browser push notifications are opt-in, require browser support and a secure origin, and depend on the local Mobile service remaining available.
+- Browser and native push notifications are opt-in, require provider configuration for remote delivery, and depend on the local Mobile service remaining available.
 - On some mobile browsers, notifications may require installing JCode Mobile as a home-screen app.
 - Physical Android and iPhone test runners are separate from the container-based CI suite.
 - JCode Mobile is not a hosted service and does not add cloud inference.
 
 ## Project documents
 
+- [Native push notifications](docs/NATIVE_PUSH.md)
 - [Changelog](CHANGELOG.md)
 - [Release cycle](docs/release-cycle.md)

@@ -13,6 +13,8 @@ let toastTimer;
 let pushRegistration;
 let nativePushListenersReady = false;
 let nativePushToken;
+function nativePushStorageKey() { return `jcode-mobile-native-push:${nativePushPlatform()}`; }
+function restoreNativePushToken() { if (nativeApp) nativePushToken = localStorage.getItem(nativePushStorageKey()) || undefined; }
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 function normalizeEndpoint(value) {
   try {
@@ -46,8 +48,10 @@ function nativePushPlatform() {
   return window.Capacitor?.getPlatform?.() || (navigator.userAgent.includes('Android') ? 'android' : 'ios');
 }
 async function registerNativePushWithServer(token) {
+  const result = await post('/api/push/register', { platform: nativePushPlatform(), token, preferences: { review: true, done: true } });
   nativePushToken = token;
-  await post('/api/push/register', { platform: nativePushPlatform(), token, preferences: { review: true, done: true } });
+  localStorage.setItem(nativePushStorageKey(), token);
+  if (result?.providerConfigured === false) $('notification-status').textContent = 'Registered, but the workstation push provider is not configured yet.';
 }
 async function setupNativePushListeners() {
   if (!nativeApp || !capacitorPush || nativePushListenersReady || typeof capacitorPush.addListener !== 'function') return;
@@ -73,6 +77,7 @@ async function toggleNativePushNotifications() {
     await post('/api/push/unregister', { platform: nativePushPlatform(), token: nativePushToken });
     await capacitorPush.unregister?.();
     nativePushToken = undefined;
+    localStorage.removeItem(nativePushStorageKey());
     $('notification-status').textContent = 'Notifications are off.';
     return;
   }
@@ -1001,6 +1006,7 @@ if (nativeApp) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); loadSettings(state.active); } } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);
 (async () => {
+  restoreNativePushToken();
   try {
     if (nativeApp && !storedEndpoint()) { showEndpointSetup(); return; }
     const { authenticated } = await request('/api/auth');
