@@ -19,7 +19,7 @@ const HEADERS = {
   'Cache-Control': 'no-store'
 };
 const COOKIE_NAME = 'jcode_mobile_sid';
-const NATIVE_ORIGINS = new Set(['capacitor://localhost', 'https://localhost']);
+const NATIVE_ORIGINS = new Set(['capacitor://localhost', 'http://localhost', 'https://localhost']);
 const sha = (str) => createHash('sha256').update(str).digest();
 const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
 const bad = (message, status = 400) => Object.assign(new Error(message), { status });

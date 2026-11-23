@@ -76,6 +76,17 @@ test('supports credentialed native app login without widening browser CORS', asy
     assert.match(logout.headers.get('set-cookie'), /SameSite=None/);
     assert.match(logout.headers.get('set-cookie'), /Secure/);
 
+    const androidOrigin = 'http://localhost';
+    const androidPreflight = await fetch(app.base + '/api/auth', {
+      method: 'OPTIONS',
+      headers: { Origin: androidOrigin, 'Access-Control-Request-Method': 'GET' }
+    });
+    assert.equal(androidPreflight.status, 204);
+    assert.equal(androidPreflight.headers.get('access-control-allow-origin'), androidOrigin);
+    const androidLogin = await app.post('/api/login', { password: app.password }, '', androidOrigin);
+    assert.equal(androidLogin.status, 200);
+    assert.equal(androidLogin.headers.get('access-control-allow-origin'), androidOrigin);
+
     const browserOrigin = 'https://not-the-workstation.example';
     const denied = await app.post('/api/login', { password: app.password }, '', browserOrigin);
     assert.equal(denied.status, 403);
@@ -321,6 +332,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /jcode-mobile-endpoint/);
     assert.match(script, /localStorage\.removeItem\('jcode-mobile-endpoint'\)/);
     assert.match(script, /isNativePlatform/);
+    assert.match(script, /const capacitorApp = window\.Capacitor\?\.Plugins\?\.App/);
+    assert.match(script, /function nativeBack/);
+    assert.match(script, /backButton/);
     assert.match(script, /Could not reach the saved workstation address/);
     assert.match(script, /withCredentials/);
     assert.match(script, /api\/push\/subscribe/);

@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
 const endpointSetup = $('endpoint-setup');
 const capacitorNative = Boolean(window.Capacitor?.isNativePlatform?.());
+const capacitorApp = window.Capacitor?.Plugins?.App;
 const nativeLocalOrigin = ['http:', 'https:'].includes(location.protocol) && location.hostname === 'localhost' && !location.port;
 const nativeApp = capacitorNative || location.protocol === 'capacitor:' || nativeLocalOrigin;
 if (nativeApp) document.documentElement.classList.add('native-app');
@@ -759,6 +760,12 @@ function back() {
     showSessionList();
   }
 }
+function nativeBack() {
+  const openDialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (openDialog) { openDialog.close(); return; }
+  if (history.state?.jcodeMobile === 'chat' || state.active || app.classList.contains('in-chat')) { back(); return; }
+  capacitorApp?.exitApp?.();
+}
 async function submit() {
   if (!state.active) return;
   const message = $('prompt').value.trim();
@@ -919,6 +926,7 @@ window.addEventListener('popstate', () => {
   if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) openSession(history.state.sessionId, { updateHistory: false });
   else showSessionList();
 });
+if (nativeApp) capacitorApp?.addListener?.('backButton', nativeBack);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); loadSettings(state.active); } } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);
 (async () => {
