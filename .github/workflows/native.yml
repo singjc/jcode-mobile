@@ -21,6 +21,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: npm ci
       - run: npx cap sync android
       - run: test -f android/settings.gradle
@@ -35,6 +39,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: npm ci
       - run: npx cap sync android
       - name: Enable KVM
@@ -101,8 +109,8 @@ jobs:
       - name: Build for iOS Simulator
         run: |
           xcodebuild \
-            -project ios/App/App.xcodeproj \
-            -target App \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" \
