@@ -23,6 +23,7 @@
         <label for="endpoint">Workstation address</label>
         <input id="endpoint" type="url" inputmode="url" autocomplete="url" required placeholder="https://your-workstation.example">
         <button class="primary wide" type="submit">Continue <span>→</span></button>
+        <div class="endpoint-actions"><button id="endpoint-forget" class="secondary native-only hidden" type="button">Forget saved address</button></div>
       </form>
       <div id="endpoint-error" class="error-text" role="alert"></div>
       <p class="tiny muted">Use the HTTPS Tailscale address for the workstation running JCode Mobile.</p>

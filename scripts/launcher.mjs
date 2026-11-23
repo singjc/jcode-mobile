@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { access, mkdir, open, readFile, readdir, rm, writeFile, rename } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
@@ -257,7 +257,11 @@ async function up() {
     }
   });
   console.log('JCode Mobile is running in the background.');
-  console.log(`Open http://127.0.0.1:${Number(process.env.JCODE_MOBILE_PORT || 4173)} locally or use your existing private Tailscale setup.`);
+  const port = Number(process.env.JCODE_MOBILE_PORT || 4173);
+  console.log(`Local address: http://127.0.0.1:${port}`);
+  const privateAddress = configuredPrivateAddress(port);
+  if (privateAddress) console.log(`Private workstation address: ${privateAddress}`);
+  else console.log('Private workstation address: not configured. Run tailscale serve --bg 4173 to enable private access.');
 }
 
 async function status() {
@@ -317,6 +321,28 @@ async function down() {
 async function restart() {
   await down();
   await up();
+}
+
+function configuredPrivateAddress(port) {
+  if (!Number.isInteger(port) || port <= 0) return '';
+  if (!process.env.JCODE_MOBILE_TAILSCALE_ADDRESS) {
+    try {
+      const result = spawnSync('tailscale', ['serve', 'status', '--json'], { encoding: 'utf8', timeout: 3000 });
+      if (result.status !== 0 || !result.stdout) return '';
+      const status = JSON.parse(result.stdout);
+      for (const [host, config] of Object.entries(status?.Web || {})) {
+        const proxies = Object.values(config?.Handlers || {}).map((handler) => handler?.Proxy);
+        if (proxies.includes(`http://127.0.0.1:${port}`) || proxies.includes(`http://localhost:${port}`)) return `https://${host}`;
+      }
+    } catch {}
+    return '';
+  }
+  try {
+    const url = new URL(process.env.JCODE_MOBILE_TAILSCALE_ADDRESS);
+    return url.protocol === 'https:' ? url.origin : '';
+  } catch {
+    return '';
+  }
 }
 
 function help() {

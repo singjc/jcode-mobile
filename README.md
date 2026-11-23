@@ -53,11 +53,13 @@ npm run service -- status
 npm run smoke
 ```
 
-Open the local address shown by the service:
+The command prints the local address and, when an existing private Tailscale Serve route points to JCode Mobile, the private workstation address too:
 
 ```text
 http://127.0.0.1:4173
 ```
+
+If the private address is not configured, the command prints the safe setup command. JCode Mobile does not enable Tailscale Serve automatically.
 
 The service creates a local access password when needed. Use the password shown by your local JCode Mobile setup. Do not place passwords in the repository.
 
@@ -83,7 +85,7 @@ The launcher manages only services that it started. It leaves an external JCode 
 
 ## Installed mobile apps
 
-The same `public/` client can run in a browser or as an installed Capacitor app. The browser option remains the simplest choice and works through a private Tailscale Serve address. The installed app keeps the client on the device and asks for the private HTTPS workstation address on first launch.
+The same `public/` client can run in a browser or as an installed Capacitor app. The browser option remains the simplest choice and works through a private Tailscale Serve address. The installed app stores the workstation address on the device after the first setup, so refreshes do not ask for it again. Use **Change workstation address** and **Forget saved address** when you need to replace or remove it.
 
 Build the native project files after installing dependencies:
 

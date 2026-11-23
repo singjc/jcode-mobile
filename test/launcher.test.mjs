@@ -45,6 +45,8 @@ test('background launcher starts, reports, and stops only its services', async (
     const started = await launcher('up');
     assert.match(started.stdout, /bridge=STARTED pid=/);
     assert.match(started.stdout, /mobile=STARTED pid=/);
+    assert.match(started.stdout, /Local address: http:\/\/127\.0\.0\.1:\d+/);
+    assert.match(started.stdout, /Private workstation address:/);
     const health = await fetch(`http://127.0.0.1:${port}/healthz`);
     assert.deepEqual(await health.json(), { ok: true, service: 'jcode-mobile' });
     await wait(250);

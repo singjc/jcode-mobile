@@ -324,11 +324,13 @@ function showEndpointSetup() {
   endpointSetup?.classList.remove('hidden');
   login.classList.add('hidden');
   app.classList.add('hidden');
-  if ($('endpoint')) $('endpoint').value = storedEndpoint();
+  const endpoint = storedEndpoint();
+  if ($('endpoint')) $('endpoint').value = endpoint;
+  $('endpoint-forget')?.classList.toggle('hidden', !endpoint);
   $('endpoint')?.focus();
 }
 function showLogin() { endpointSetup?.classList.add('hidden'); login.classList.remove('hidden'); app.classList.add('hidden'); }
-function showApp() { login.classList.add('hidden'); app.classList.remove('hidden'); }
+function showApp() { endpointSetup?.classList.add('hidden'); login.classList.add('hidden'); app.classList.remove('hidden'); }
 function renderSessions() {
   const q = $('search').value.toLowerCase();
   const list = $('session-list'); list.replaceChildren();
@@ -830,6 +832,12 @@ $('endpoint-form')?.addEventListener('submit', (event) => {
     $('endpoint-error').textContent = '';
     location.reload();
   } catch (error) { $('endpoint-error').textContent = error.message; }
+});
+$('endpoint-forget')?.addEventListener('click', () => {
+  localStorage.removeItem('jcode-mobile-endpoint');
+  $('endpoint').value = '';
+  $('endpoint-forget').classList.add('hidden');
+  $('endpoint').focus();
 });
 $('endpoint-settings')?.addEventListener('click', () => showEndpointSetup());
 $('toggle-password').addEventListener('click', () => {

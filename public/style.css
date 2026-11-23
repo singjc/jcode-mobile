@@ -72,6 +72,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .hidden { display: none !important; }
 .native-only { display: none !important; }
 .native-app .native-only { display: grid !important; }
+.native-app .native-only.hidden { display: none !important; }
 .web-only { display: grid; }
 .native-app .web-only { display: none !important; }
 .app-shell { display: flex; width: 100%; height: 100dvh; background: var(--bg); }
@@ -243,6 +244,7 @@ dialog.control-dialog::backdrop { background:#02040aaa; backdrop-filter:blur(5px
 .eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: 2px; }
 .login-panel .muted { line-height: 1.6; }
 .login-panel label, .modal-form label { display: block; margin: 20px 0 7px; color: #cbd5e1; font-size: 12px; font-weight: 700; }
+.endpoint-actions { display: flex; justify-content: flex-end; min-height: 30px; margin-top: 8px; }
 .password-field { display: flex; gap: 7px; }
 .password-field input, .modal-form input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; outline: 0; color: #fff; background: var(--panel); }
 .password-toggle { min-width: 58px; }

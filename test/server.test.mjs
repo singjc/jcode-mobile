@@ -279,6 +279,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /notification-toggle/);
     assert.match(html, /endpoint-setup/);
     assert.match(html, /endpoint-form/);
+    assert.match(html, /endpoint-forget/);
     assert.match(html, /endpoint-settings/);
     const script = await (await fetch(app.base + '/app.js')).text();
     assert.match(script, /function renderMarkdown/);
@@ -317,6 +318,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /stream_unavailable/);
     assert.match(script, /registerPush/);
     assert.match(script, /jcode-mobile-endpoint/);
+    assert.match(script, /localStorage\.removeItem\('jcode-mobile-endpoint'\)/);
     assert.match(script, /withCredentials/);
     assert.match(script, /api\/push\/subscribe/);
     assert.match(script, /notification-settings/);
