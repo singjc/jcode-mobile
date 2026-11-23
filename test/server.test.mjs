@@ -180,6 +180,11 @@ test('keeps the authenticated browser session across Mobile service restarts', a
 test('serves fixed static files without directory traversal', async () => {
   const app = await fixture();
   try {
+    const health = await fetch(app.base + '/healthz');
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { ok: true, service: 'jcode-mobile' });
+    const healthHead = await fetch(app.base + '/healthz', { method: 'HEAD' });
+    assert.equal(healthHead.status, 200);
     const page = await fetch(app.base + '/');
     assert.equal(page.status, 200);
     const html = await page.text();

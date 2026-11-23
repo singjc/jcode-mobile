@@ -161,6 +161,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       const cookie = (req.headers.cookie || '').split(';').map((x) => x.trim())
         .find((x) => x.startsWith(COOKIE_NAME + '='))?.slice(COOKIE_NAME.length + 1);
       const authenticated = cookie && constantMatch(cookie, sessionSecret);
+      if (route === '/healthz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
       if (route === '/api/auth' && method === 'GET') return json(res, 200, { authenticated: !!authenticated });
       if (route === '/api/login' && method === 'POST') {
         const ip = req.socket.remoteAddress || '';

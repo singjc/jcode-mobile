@@ -5,11 +5,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const launcher = path.join(root, 'scripts', 'launcher.mjs');
-const [scope, action, ...extra] = process.argv.slice(2);
 const actions = { start: 'up', stop: 'stop', status: 'status', restart: 'restart' };
+const [first, second, ...rest] = process.argv.slice(2);
+const scope = actions[first] ? 'service' : first;
+const action = actions[first] ? first : second;
+const extra = actions[first] ? [second, ...rest].filter((value) => value !== undefined) : rest;
 
 function help() {
   console.log('Usage: jcode-mobile service <start|stop|status|restart>');
+  console.log('       npm run service -- <start|stop|status|restart>');
   console.log('       jcode-mobile --help');
 }
 

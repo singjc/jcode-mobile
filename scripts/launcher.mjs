@@ -204,6 +204,25 @@ async function waitForBridge() {
   throw new Error(`JCode bridge did not become ready${lastError?.message ? `: ${lastError.message}` : ''}`);
 }
 
+async function waitForMobile() {
+  const port = Number(process.env.JCODE_MOBILE_PORT || 4173);
+  if (!Number.isInteger(port) || port <= 0) return;
+  const timeout = Number(process.env.JCODE_MOBILE_MOBILE_TIMEOUT_MS || 10_000);
+  const deadline = Date.now() + (Number.isFinite(timeout) && timeout > 0 ? timeout : 10_000);
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1_000) });
+      if (response.ok) return;
+      lastError = new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(200);
+  }
+  throw new Error(`JCode Mobile did not become ready${lastError?.message ? `: ${lastError.message}` : ''}`);
+}
+
 async function up() {
   await withLock(async () => {
     const state = await readState();
@@ -211,10 +230,11 @@ async function up() {
     await writeState(state);
     await waitForBridge();
     await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
+    await waitForMobile();
     await writeState(state);
   });
   console.log('JCode Mobile is running in the background.');
-  console.log('Open http://127.0.0.1:4173 locally or use your existing private Tailscale setup.');
+  console.log(`Open http://127.0.0.1:${Number(process.env.JCODE_MOBILE_PORT || 4173)} locally or use your existing private Tailscale setup.`);
 }
 
 async function status() {

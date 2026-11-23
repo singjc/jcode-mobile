@@ -52,6 +52,14 @@ jcode-mobile service status
 jcode-mobile service stop
 ```
 
+If the direct command is not on your shell `PATH`, use the project-local equivalent:
+
+```bash
+npm run service -- start
+npm run service -- status
+npm run service -- stop
+```
+
 The command returns after it starts `jcode api-bridge` and JCode Mobile in the background. It does not start a second JCode agent. If either service is already running, the launcher detects it and leaves it alone. The launcher records only its own process IDs in an ignored runtime directory.
 
 Use these commands when needed:
@@ -63,6 +71,12 @@ npm run restart
 ```
 
 The launcher writes service output to ignored local log files. It stops only processes that it started and verifies their command before stopping them. If JCode is not on `PATH`, set `JCODE_BIN` to the executable before `npm run up`.
+
+Startup waits for both the bridge handshake and the Mobile health endpoint. After startup, run the dependency-free HTTP smoke check against the local service:
+
+```bash
+npm run smoke
+```
 
 Alternatively, to keep both processes running when your terminal disconnects, use the supplied convenience script (requires `tmux`):
 

@@ -11,8 +11,10 @@
     "status": "node scripts/launcher.mjs status",
     "stop": "node scripts/launcher.mjs stop",
     "restart": "node scripts/launcher.mjs restart",
+    "service": "node bin/jcode-mobile.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check src/server.mjs && node --check src/jcode.mjs && node --check public/app.js && node --check scripts/launcher.mjs && npm test"
+    "check": "node --check src/server.mjs && node --check src/jcode.mjs && node --check public/app.js && node --check scripts/launcher.mjs && node --check scripts/smoke.mjs && npm test"
   },
   "dependencies": { "@1jehuang/jcode-sdk": "^1.2.0" }
 }

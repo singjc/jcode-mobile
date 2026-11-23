@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
@@ -14,15 +15,24 @@ function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+async function freePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const port = server.address().port;
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
+
 test('background launcher starts, reports, and stops only its services', async () => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-launcher-'));
   const fakeJcode = path.join(temp, 'jcode');
   const stateDir = path.join(temp, 'state');
+  const port = await freePort();
   const env = {
     ...process.env,
     JCODE_BIN: fakeJcode,
     JCODE_MOBILE_STATE_DIR: stateDir,
-    JCODE_MOBILE_PORT: '0',
+    JCODE_MOBILE_PORT: String(port),
     JCODE_MOBILE_EXTERNAL_SCAN: 'none',
     JCODE_MOBILE_WAIT_FOR_BRIDGE: '0',
     XDG_CONFIG_HOME: path.join(temp, 'config')
@@ -35,6 +45,8 @@ test('background launcher starts, reports, and stops only its services', async (
     const started = await launcher('up');
     assert.match(started.stdout, /bridge=STARTED pid=/);
     assert.match(started.stdout, /mobile=STARTED pid=/);
+    const health = await fetch(`http://127.0.0.1:${port}/healthz`);
+    assert.deepEqual(await health.json(), { ok: true, service: 'jcode-mobile' });
     await wait(250);
 
     const running = await launcher('status');
@@ -100,6 +112,9 @@ test('direct CLI maps service status to the background launcher', async () => {
     const result = await run(process.execPath, ['bin/jcode-mobile.mjs', 'service', 'status'], { cwd: root, env });
     assert.match(result.stdout, /bridge=NOT_RUNNING/);
     assert.match(result.stdout, /mobile=NOT_RUNNING/);
+    const shorthand = await run(process.execPath, ['bin/jcode-mobile.mjs', 'status'], { cwd: root, env });
+    assert.match(shorthand.stdout, /bridge=NOT_RUNNING/);
+    assert.match(shorthand.stdout, /mobile=NOT_RUNNING/);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
