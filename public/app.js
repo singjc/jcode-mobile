@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const app = $('app'), login = $('login');
 const endpointSetup = $('endpoint-setup');
 const capacitorNative = Boolean(window.Capacitor?.isNativePlatform?.());
-const capacitorApp = window.Capacitor?.Plugins?.App;
+const capacitorApp = window.Capacitor?.Plugins?.App || window.Capacitor?.registerPlugin?.('App');
 const nativeLocalOrigin = ['http:', 'https:'].includes(location.protocol) && location.hostname === 'localhost' && !location.port;
 const nativeApp = capacitorNative || location.protocol === 'capacitor:' || nativeLocalOrigin;
 if (nativeApp) document.documentElement.classList.add('native-app');

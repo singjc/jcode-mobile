@@ -332,7 +332,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /jcode-mobile-endpoint/);
     assert.match(script, /localStorage\.removeItem\('jcode-mobile-endpoint'\)/);
     assert.match(script, /isNativePlatform/);
-    assert.match(script, /const capacitorApp = window\.Capacitor\?\.Plugins\?\.App/);
+    assert.match(script, /const capacitorApp = window\.Capacitor\?\.Plugins\?\.App \|\| window\.Capacitor\?\.registerPlugin\?\.\('App'\)/);
     assert.match(script, /function nativeBack/);
     assert.match(script, /backButton/);
     assert.match(script, /Could not reach the saved workstation address/);
