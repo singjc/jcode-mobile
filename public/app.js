@@ -942,8 +942,8 @@ window.addEventListener('popstate', () => {
   else showSessionList();
 });
 if (nativeApp) {
-  capacitorApp?.addListener?.('backButton', nativeBack);
-  document.addEventListener('backbutton', nativeBack);
+  if (typeof capacitorApp?.addListener === 'function') capacitorApp.addListener('backButton', nativeBack);
+  else document.addEventListener('backbutton', nativeBack);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); loadSettings(state.active); } } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);

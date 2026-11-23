@@ -336,6 +336,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /function nativeBack/);
     assert.match(script, /function sessionUrl/);
     assert.match(script, /backButton/);
+    assert.match(script, /typeof capacitorApp\?\.addListener === 'function'/);
     assert.match(script, /addEventListener\('backbutton'/);
     assert.match(script, /Could not reach the saved workstation address/);
     assert.match(script, /withCredentials/);
