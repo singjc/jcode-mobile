@@ -118,7 +118,7 @@ Run the server and adapter checks locally:
 npm run check
 ```
 
-GitHub Actions runs the checks on pushes and pull requests. It also runs Playwright tests against an isolated mock bridge for desktop Chromium, Android-sized Chromium, and iPhone-sized WebKit. These tests do not connect to real sessions.
+GitHub Actions runs the checks on pushes and pull requests. It also runs Playwright tests against an isolated mock bridge for desktop Chromium, Android-sized Chromium, and iPhone-sized WebKit. Native CI builds and launches the Android app in an Android emulator and the iOS app in an iOS Simulator. These tests capture screenshots as workflow artifacts, but do not connect to real sessions.
 
 The browser profiles check layout and browser behavior. They are not a replacement for testing on physical Android and iPhone devices.
 
