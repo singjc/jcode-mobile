@@ -195,6 +195,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
   const vapidKeys = await loadPushKeys(configHome);
   webPush.setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
   const pushState = await loadPushSubscriptions(configHome);
+  const nativePushRegistrations = new Map();
   const failures = new Map();
   const events = new Set();
   const sessionLabels = new Map();
@@ -299,6 +300,19 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           const existing = endpoint ? pushState.subscriptions.get(endpoint) : null;
           return json(res, 200, { available: true, publicKey: vapidKeys.publicKey, public_key: vapidKeys.publicKey, subscribed: !!existing, preferences: existing?.preferences || normalizePushPreferences() });
         }
+        if (route === '/api/push/register' && method === 'POST') {
+          const body = await bodyJson(req, 16_384);
+          if (!['android', 'ios'].includes(body.platform) || typeof body.token !== 'string' || body.token.length < 1 || body.token.length > 4096) throw bad('Invalid native push registration');
+          const preferences = normalizePushPreferences(body.preferences);
+          nativePushRegistrations.set(`${body.platform}:${body.token}`, { platform: body.platform, token: body.token, preferences, updatedAt: Date.now() });
+          return json(res, 200, { registered: true, platform: body.platform, preferences });
+        }
+        if (route === '/api/push/unregister' && method === 'POST') {
+          const body = await bodyJson(req, 16_384);
+          if (!['android', 'ios'].includes(body.platform) || typeof body.token !== 'string' || body.token.length < 1 || body.token.length > 4096) throw bad('Invalid native push registration');
+          nativePushRegistrations.delete(`${body.platform}:${body.token}`);
+          return json(res, 200, { registered: false });
+        }
         if (route === '/api/push/subscribe' && method === 'POST') {
           const body = await bodyJson(req, 32_768);
           const subscription = normalizePushSubscription(body.subscription || body);
@@ -373,7 +387,6 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           return;
         }
         if (method !== 'POST') throw bad('Method not allowed', 405);
-        if (op === 'cancel') { await adapter.cancel(id); return json(res, 200, { ok: true }); }
         const b = await bodyJson(req, op === 'send' ? MAX_SEND_BODY_BYTES : 16_384);
         if (op === 'settings') {
           const hasModel = Object.hasOwn(b, 'model');
@@ -404,7 +417,9 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
             throw error;
           }
           return json(res, 200, { ok: true, files: prepared.files.map((file) => file.name) });
-        } else if (op === 'decision') {
+        }
+        if (op === 'cancel') { await adapter.cancel(id); return json(res, 200, { ok: true }); }
+        if (op === 'decision') {
           if (!['allow', 'deny'].includes(b.decision) || typeof b.request_id !== 'string' || b.request_id.length > 150) throw bad('Invalid decision');
           await adapter.decision(id, b.request_id, b.decision);
         } else if (op === 'rename') {

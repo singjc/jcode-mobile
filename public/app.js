@@ -4,12 +4,15 @@ const app = $('app'), login = $('login');
 const endpointSetup = $('endpoint-setup');
 const capacitorNative = Boolean(window.Capacitor?.isNativePlatform?.());
 const capacitorApp = window.Capacitor?.Plugins?.App || window.Capacitor?.registerPlugin?.('App');
+const capacitorPush = window.Capacitor?.Plugins?.PushNotifications || window.Capacitor?.registerPlugin?.('PushNotifications');
 const nativeLocalOrigin = ['http:', 'https:'].includes(location.protocol) && location.hostname === 'localhost' && !location.port;
 const nativeApp = capacitorNative || location.protocol === 'capacitor:' || nativeLocalOrigin;
 if (nativeApp) document.documentElement.classList.add('native-app');
 const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null, backgroundTasks: new Map(), backgroundReason: '' };
 let toastTimer;
 let pushRegistration;
+let nativePushListenersReady = false;
+let nativePushToken;
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 function normalizeEndpoint(value) {
   try {
@@ -34,9 +37,53 @@ function base64ToBytes(value) {
   return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
 }
 function pushStatus() {
+  if (nativeApp) return nativePushToken ? 'Notifications are on.' : 'Notifications are off.';
   if (!('Notification' in window)) return 'Notifications are not supported in this browser.';
   if (Notification.permission === 'denied') return 'Notifications are blocked in this browser.';
   return pushRegistration?.pushManager ? 'Notifications are off.' : 'Notifications are not set up.';
+}
+function nativePushPlatform() {
+  return window.Capacitor?.getPlatform?.() || (navigator.userAgent.includes('Android') ? 'android' : 'ios');
+}
+async function registerNativePushWithServer(token) {
+  nativePushToken = token;
+  await post('/api/push/register', { platform: nativePushPlatform(), token, preferences: { review: true, done: true } });
+}
+async function setupNativePushListeners() {
+  if (!nativeApp || !capacitorPush || nativePushListenersReady || typeof capacitorPush.addListener !== 'function') return;
+  nativePushListenersReady = true;
+  await capacitorPush.addListener('registration', ({ value }) => {
+    void registerNativePushWithServer(value).catch((error) => { $('notification-status').textContent = error.message; });
+  });
+  await capacitorPush.addListener('registrationError', (error) => {
+    $('notification-status').textContent = error?.error || 'Notification registration failed.';
+  });
+  await capacitorPush.addListener('pushNotificationReceived', (notification) => {
+    toast(notification?.title || notification?.body || 'New JCode notification');
+  });
+  await capacitorPush.addListener('pushNotificationActionPerformed', ({ notification }) => {
+    const data = notification?.data || {};
+    const target = data.url || (data.sessionId ? `/?session=${encodeURIComponent(data.sessionId)}` : '');
+    if (target) location.href = target;
+  });
+}
+async function toggleNativePushNotifications() {
+  if (!capacitorPush) throw new Error('Native notifications are not available.');
+  if (nativePushToken) {
+    await post('/api/push/unregister', { platform: nativePushPlatform(), token: nativePushToken });
+    await capacitorPush.unregister?.();
+    nativePushToken = undefined;
+    $('notification-status').textContent = 'Notifications are off.';
+    return;
+  }
+  await setupNativePushListeners();
+  const permission = await capacitorPush.requestPermissions();
+  if (permission.receive !== 'granted') {
+    $('notification-status').textContent = 'Notifications are off.';
+    return;
+  }
+  await capacitorPush.register();
+  $('notification-status').textContent = 'Waiting for notification registration…';
 }
 async function registerPush() {
   if (nativeApp) throw new Error('Browser push notifications are not configured in the native app.');
@@ -49,6 +96,11 @@ async function togglePushNotifications() {
   const button = $('notification-toggle');
   button.disabled = true;
   try {
+    if (nativeApp) {
+      await toggleNativePushNotifications();
+      button.textContent = nativePushToken ? 'Turn off notifications' : 'Enable notifications';
+      return;
+    }
     const registration = await registerPush();
     const existing = await registration.pushManager.getSubscription();
     if (existing) {
@@ -924,12 +976,13 @@ $('new-form').addEventListener('submit', async (event) => {
 });
 $('notification-settings').addEventListener('click', async () => {
   const dialog = $('notification-dialog');
+  await setupNativePushListeners();
   $('notification-status').textContent = pushStatus();
   try {
-    const registration = await registerPush();
-    const subscription = await registration.pushManager.getSubscription();
-    $('notification-status').textContent = subscription ? 'Notifications are on.' : pushStatus();
-    $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
+    const registration = nativeApp ? null : await registerPush();
+    const subscription = nativeApp ? null : await registration.pushManager.getSubscription();
+    $('notification-status').textContent = nativeApp ? pushStatus() : (subscription ? 'Notifications are on.' : pushStatus());
+    $('notification-toggle').textContent = nativeApp ? (nativePushToken ? 'Turn off notifications' : 'Enable notifications') : (subscription ? 'Turn off notifications' : 'Enable notifications');
   } catch (error) { $('notification-status').textContent = error.message; }
   dialog.showModal();
 });
