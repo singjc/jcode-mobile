@@ -223,6 +223,21 @@ async function waitForMobile() {
   throw new Error(`JCode Mobile did not become ready${lastError?.message ? `: ${lastError.message}` : ''}`);
 }
 
+async function startReadyMobile(state) {
+  let mobile = await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
+  try {
+    await waitForMobile();
+    return mobile;
+  } catch (error) {
+    if (mobile.started || !mobile.entry) throw error;
+    console.log('mobile=STALE_RESTART');
+    await stopService('mobile', SERVICE_DEFINITIONS.mobile, state);
+    mobile = await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
+    await waitForMobile();
+    return { ...mobile, restarted: true };
+  }
+}
+
 async function up() {
   await withLock(async () => {
     const state = await readState();
@@ -232,8 +247,7 @@ async function up() {
       bridge = await startService('bridge', SERVICE_DEFINITIONS.bridge, state);
       await writeState(state);
       await waitForBridge();
-      mobile = await startService('mobile', SERVICE_DEFINITIONS.mobile, state);
-      await waitForMobile();
+      mobile = await startReadyMobile(state);
       await writeState(state);
     } catch (error) {
       if (mobile?.started) await stopService('mobile', SERVICE_DEFINITIONS.mobile, state);
