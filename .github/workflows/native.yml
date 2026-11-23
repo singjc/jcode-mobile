@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -68,7 +68,7 @@ jobs:
             adb exec-out screencap -p > android-emulator.png
       - name: Upload Android screenshot
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: android-emulator-screenshot
           path: android-emulator.png
@@ -109,7 +109,7 @@ jobs:
       - name: Build for iOS Simulator
         run: |
           xcodebuild \
-            -workspace ios/App/App.xcworkspace \
+            -project ios/App/App.xcodeproj \
             -scheme App \
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
@@ -127,7 +127,7 @@ jobs:
           xcrun simctl io "$IOS_SIMULATOR_ID" screenshot ios-simulator.png
       - name: Upload iOS screenshot
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: ios-simulator-screenshot
           path: ios-simulator.png
