@@ -716,11 +716,21 @@ function connectStream(id) {
   source.addEventListener('error', () => { if (current()) { setActivity('reconnecting'); connection(false, 'Reconnecting…'); } });
   source.addEventListener('open', () => { if (current()) { if (state.activity === 'reconnecting') setActivity('done'); connection(true, 'Connected to JCode'); } });
 }
+function sessionUrl(id = '') {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set('session', id);
+  else url.searchParams.delete('session');
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+function openSessionHistory(next, replace = false) {
+  if (replace) history.replaceState(next, '', sessionUrl(next.sessionId || ''));
+  else history.pushState(next, '', sessionUrl(next.sessionId || ''));
+}
 async function openSession(id, { updateHistory = true } = {}) {
   if (updateHistory) {
     const next = { jcodeMobile: 'chat', sessionId: id };
-    if (history.state?.jcodeMobile === 'chat') history.replaceState(next, '', location.href);
-    else history.pushState(next, '', location.href);
+    if (history.state?.jcodeMobile === 'chat') openSessionHistory(next, true);
+    else openSessionHistory(next);
   }
   state.active = id;
   const selected = state.sessions.find((session) => session.session_id === id);
@@ -756,7 +766,8 @@ function showSessionList() {
 function back() {
   if (history.state?.jcodeMobile === 'chat') history.back();
   else {
-    history.replaceState({ jcodeMobile: 'list' }, '', location.href);
+    const next = { jcodeMobile: 'list' };
+    openSessionHistory(next, true);
     showSessionList();
   }
 }
@@ -926,7 +937,10 @@ window.addEventListener('popstate', () => {
   if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) openSession(history.state.sessionId, { updateHistory: false });
   else showSessionList();
 });
-if (nativeApp) capacitorApp?.addListener?.('backButton', nativeBack);
+if (nativeApp) {
+  capacitorApp?.addListener?.('backButton', nativeBack);
+  document.addEventListener('backbutton', nativeBack);
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); loadSettings(state.active); } } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);
 (async () => {
@@ -940,9 +954,9 @@ setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) {
       : null;
     const requestedSession = new URLSearchParams(location.search).get('session');
     if (restoredChat) {
-      history.replaceState({ jcodeMobile: 'list' }, '', location.href);
-      history.pushState(restoredChat, '', location.href);
-    } else if (!history.state?.jcodeMobile) history.replaceState({ jcodeMobile: 'list' }, '', location.href);
+      openSessionHistory({ jcodeMobile: 'list' }, true);
+      openSessionHistory(restoredChat);
+    } else if (!history.state?.jcodeMobile) openSessionHistory({ jcodeMobile: 'list' }, true);
     await refreshSessions();
     const last = sessionStorage.getItem('jcode-mobile-session');
     const targetSession = requestedSession || restoredChat?.sessionId || last;

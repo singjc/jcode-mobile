@@ -334,7 +334,9 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /isNativePlatform/);
     assert.match(script, /const capacitorApp = window\.Capacitor\?\.Plugins\?\.App \|\| window\.Capacitor\?\.registerPlugin\?\.\('App'\)/);
     assert.match(script, /function nativeBack/);
+    assert.match(script, /function sessionUrl/);
     assert.match(script, /backButton/);
+    assert.match(script, /addEventListener\('backbutton'/);
     assert.match(script, /Could not reach the saved workstation address/);
     assert.match(script, /withCredentials/);
     assert.match(script, /api\/push\/subscribe/);
