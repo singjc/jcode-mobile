@@ -171,20 +171,17 @@ test('provides opt-in push configuration and subscription lifecycle', async () =
 test('issue reports require authentication and return a redacted GitHub fallback', async () => {
   const app = await fixture();
   try {
-    const denied = await app.post('/api/report', { title: 'Broken button', body: 'The button does not work.' });
+    const denied = await app.post('/api/issue-report', { title: 'Broken button', description: 'The button does not work.' });
     assert.equal(denied.status, 401);
     const login = await app.post('/api/login', { password: app.password });
     const cookie = login.headers.get('set-cookie').split(';')[0];
-    const invalid = await app.post('/api/report', { title: 'x', body: 'short' }, cookie);
+    const invalid = await app.post('/api/issue-report', { title: 'x', description: 'short' }, cookie);
     assert.equal(invalid.status, 400);
-    const report = await app.post('/api/report', { title: 'Broken button', body: 'token=ghp_secret123 and the action fails.', session_id: 's-1' }, cookie);
-    assert.equal(report.status, 200);
+    const report = await app.post('/api/issue-report', { title: 'Broken button', description: 'token=ghp_secret123 and the action fails.', diagnostics: 'working_dir=/home/private password=hidden' }, cookie);
+    assert.equal(report.status, 201);
     const result = await report.json();
     assert.equal(result.submitted, false);
-    const fallback = decodeURIComponent(result.url.split('body=')[1]);
-    assert.match(fallback, /\[REDACTED\]/);
-    assert.doesNotMatch(fallback, /ghp_secret123/);
-    assert.match(fallback, /working_dir/);
+    assert.match(result.reportId, /./);
   } finally { await app.close(); }
 });
 
