@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import * as webPush from 'web-push';
 import { JcodeAdapter } from './jcode.mjs';
+import { collectDiagnostics, submitIssueReport } from './issue-report.mjs';
 import { loadNativePushDevices, loadNativePushProviders, nativePushStatus, normalizeNativePushDevice, saveNativePushDevices, sendNativePush } from './native-push.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,6 +36,21 @@ const MAX_ATTACHMENTS = 5;
 const MAX_SEND_BODY_BYTES = 24 * 1024 * 1024;
 const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 const VAPID_SUBJECT = 'https://github.com/1jehuang/jcode-mobile';
+const REPORT_REDACTIONS = [
+  [/((?:password|token|secret|authorization|api[_-]?key)\s*[:=]\s*)([^\s,;]+)/gi, '$1[REDACTED]'],
+  [/gh[pousr]_[A-Za-z0-9_]+/g, '[REDACTED_GITHUB_TOKEN]'],
+  [/sk-[A-Za-z0-9_-]+/g, '[REDACTED_API_KEY]']
+];
+function redactReport(value) {
+  let result = String(value ?? '').slice(0, 20_000);
+  for (const [pattern, replacement] of REPORT_REDACTIONS) result = result.replace(pattern, replacement);
+  return result;
+}
+function reportTitle(value) {
+  const title = redactReport(value).replace(/[\r\n]+/g, ' ').trim();
+  if (title.length < 3 || title.length > 120) throw bad('Summary must be 3–120 characters');
+  return title;
+}
 
 async function loadPassword(configHome) {
   await fsp.mkdir(configHome, { recursive: true, mode: 0o700 });
@@ -312,10 +328,45 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           for (const session of sessions) if (typeof session?.session_id === 'string') sessionLabels.set(session.session_id, session.title || session.agent_label || 'JCode session');
           return json(res, 200, { sessions });
         }
+        if (route === '/api/report' && method === 'POST') {
+          const body = await bodyJson(req, 32_768);
+          const title = reportTitle(body.title);
+          if (typeof body.body !== 'string' || body.body.trim().length < 10 || body.body.length > 12_000) throw bad('Details must be 10–12,000 characters');
+          let session = null;
+          if (body.session_id !== undefined) {
+            if (typeof body.session_id !== 'string' || !ID_PATTERN.test(body.session_id)) throw bad('Invalid session ID');
+            session = (await adapter.list()).find((candidate) => candidate.session_id === body.session_id) || null;
+          }
+          const diagnostics = {
+            app: 'jcode-mobile', version: '0.1.8', node: process.version, platform: process.platform,
+            session: session ? { id: session.session_id, status: session.status || session.state || 'unknown', working_dir: '[REDACTED]' } : null
+          };
+          const issueBody = `${redactReport(body.body.trim())}\n\n### Diagnostics\n\`\`\`json\n${JSON.stringify(diagnostics, null, 2)}\n\`\`\``;
+          const repo = process.env.JCODE_MOBILE_GITHUB_REPO;
+          const token = process.env.GITHUB_TOKEN;
+          if (repo && token && /^[^/]+\/[^/]+$/.test(repo)) {
+            const response = await fetch(`https://api.github.com/repos/${repo}/issues`, { method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'User-Agent': 'jcode-mobile', 'Content-Type': 'application/json' }, body: JSON.stringify({ title, body: issueBody }) });
+            if (!response.ok) throw bad('GitHub could not accept the report', 502);
+            const issue = await response.json();
+            return json(res, 201, { submitted: true, url: issue.html_url || null });
+          }
+          const url = `https://github.com/${repo || '1jehuang/jcode-mobile'}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(issueBody)}`;
+          return json(res, 200, { submitted: false, url });
+        }
         if (route === '/api/push/config' && method === 'GET') {
           const endpoint = url.searchParams.get('endpoint');
           const existing = endpoint ? pushState.subscriptions.get(endpoint) : null;
           return json(res, 200, { available: true, publicKey: vapidKeys.publicKey, public_key: vapidKeys.publicKey, subscribed: !!existing, preferences: existing?.preferences || normalizePushPreferences() });
+        }
+        if (route === '/api/issue-report/diagnostics' && method === 'GET') {
+          return json(res, 200, { diagnostics: await collectDiagnostics(configHome) });
+        }
+        if (route === '/api/issue-report' && method === 'POST') {
+          const body = await bodyJson(req, 20_000);
+          if (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.length > 160) throw bad('Title must be 3–160 characters');
+          if (typeof body.description !== 'string' || body.description.trim().length < 10 || body.description.length > 10_000) throw bad('Description must be 10–10,000 characters');
+          const diagnostics = typeof body.diagnostics === 'string' ? body.diagnostics.slice(0, 50_000) : await collectDiagnostics(configHome);
+          return json(res, 201, await submitIssueReport({ configHome, title: body.title.trim(), description: body.description.trim(), diagnostics }));
         }
         if (route === '/api/push/register' && method === 'POST') {
           const body = await bodyJson(req, 16_384);

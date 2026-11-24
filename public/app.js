@@ -1018,6 +1018,23 @@ $('notification-settings').addEventListener('click', async () => {
 $('notification-toggle').addEventListener('click', togglePushNotifications);
 $('notification-close').addEventListener('click', () => $('notification-dialog').close());
 $('notification-dialog').addEventListener('click', (event) => { if (event.target === $('notification-dialog')) $('notification-dialog').close(); });
+$('report-issue').addEventListener('click', () => { $('report-status').textContent = ''; $('report-dialog').showModal(); $('report-title').focus(); });
+$('report-close').addEventListener('click', () => $('report-dialog').close());
+$('report-cancel').addEventListener('click', () => $('report-dialog').close());
+$('report-dialog').addEventListener('click', (event) => { if (event.target === $('report-dialog')) $('report-dialog').close(); });
+$('report-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = $('report-status');
+  const submitButton = $('report-form').querySelector('button[type="submit"]');
+  submitButton.disabled = true; status.textContent = 'Submitting…';
+  try {
+    const result = await post('/api/issue-report', { title: $('report-title').value.trim(), description: $('report-body').value.trim(), diagnostics: $('report-include-session').checked && state.active ? `Selected session: ${state.active}` : undefined });
+    status.textContent = result.submitted ? 'Report submitted. Thank you.' : `Report saved locally as ${result.reportId}. GitHub submission is not configured on this workstation.`;
+    if (result.url) { const link = document.createElement('a'); link.href = result.url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = ' Open report'; status.append(link); }
+    $('report-form').reset();
+  } catch (error) { status.textContent = error.message; }
+  finally { submitButton.disabled = false; }
+});
 $('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); state.eventSource?.close(); state.streamGeneration++; state.active = null; showLogin(); });
 window.addEventListener('popstate', () => {
   if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) openSession(history.state.sessionId, { updateHistory: false });

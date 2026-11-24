@@ -168,6 +168,26 @@ test('provides opt-in push configuration and subscription lifecycle', async () =
   } finally { await app.close(); }
 });
 
+test('issue reports require authentication and return a redacted GitHub fallback', async () => {
+  const app = await fixture();
+  try {
+    const denied = await app.post('/api/report', { title: 'Broken button', body: 'The button does not work.' });
+    assert.equal(denied.status, 401);
+    const login = await app.post('/api/login', { password: app.password });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const invalid = await app.post('/api/report', { title: 'x', body: 'short' }, cookie);
+    assert.equal(invalid.status, 400);
+    const report = await app.post('/api/report', { title: 'Broken button', body: 'token=ghp_secret123 and the action fails.', session_id: 's-1' }, cookie);
+    assert.equal(report.status, 200);
+    const result = await report.json();
+    assert.equal(result.submitted, false);
+    const fallback = decodeURIComponent(result.url.split('body=')[1]);
+    assert.match(fallback, /\[REDACTED\]/);
+    assert.doesNotMatch(fallback, /ghp_secret123/);
+    assert.match(fallback, /working_dir/);
+  } finally { await app.close(); }
+});
+
 test('accepts image attachments and stages other files inside the session workspace', async () => {
   const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-upload-test-'));
   const workdir = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-upload-work-'));

@@ -78,7 +78,7 @@
       </div>
       <p id="presence-note" class="presence-note" aria-live="polite"></p>
       <nav id="session-list" class="session-list" aria-label="Sessions"></nav>
-      <div class="side-footer"><span>Local-only bridge</span><span>v0.1.8</span></div>
+      <div class="side-footer"><button id="report-issue" class="link-button" type="button">Report an issue</button><span>v0.1.8</span></div>
     </aside>
     <main class="main-view" id="main-view">
       <header class="chat-header">
@@ -131,6 +131,19 @@
       <div id="toast" class="toast hidden" role="status"></div>
     </main>
   </div>
+  <dialog id="report-dialog" class="control-dialog" aria-labelledby="report-dialog-title">
+    <div class="control-dialog-content">
+      <header class="control-dialog-header"><h2 id="report-dialog-title">Report an issue</h2><button id="report-close" class="dialog-close" type="button" aria-label="Close issue report">×</button></header>
+      <p class="muted">Describe what happened. Recent session metadata is attached automatically and sensitive values are removed before submission.</p>
+      <form id="report-form">
+        <label>Summary<input id="report-title" required maxlength="120" placeholder="What went wrong?"></label>
+        <label>Details<textarea id="report-body" required maxlength="12000" rows="7" placeholder="Steps to reproduce, expected result, and what you saw"></textarea></label>
+        <label class="checkbox-label"><input id="report-include-session" type="checkbox" checked> Include the selected session ID and status</label>
+        <div class="dialog-actions"><button id="report-cancel" class="secondary" type="button">Cancel</button><button class="primary" type="submit">Submit report</button></div>
+        <p id="report-status" class="error-text" role="status"></p>
+      </form>
+    </div>
+  </dialog>
 
   <dialog id="new-dialog">
     <form method="dialog" id="new-form" class="modal-form">
