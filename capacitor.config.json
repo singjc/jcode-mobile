@@ -2,10 +2,5 @@
   "appId": "com.jcode.mobile",
   "appName": "JCode Mobile",
   "webDir": "public",
-  "bundledWebRuntime": false,
-  "plugins": {
-    "PushNotifications": {
-      "presentationOptions": ["badge", "sound", "banner", "list"]
-    }
-  }
+  "bundledWebRuntime": false
 }

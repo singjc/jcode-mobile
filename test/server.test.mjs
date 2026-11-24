@@ -313,8 +313,11 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(html, /id="file-upload"/);
     assert.match(html, /attachment-list/);
     assert.match(html, /notification-settings/);
+    assert.match(html, /class="icon-btn web-only" id="notification-settings"/);
     assert.match(html, /notification-dialog/);
     assert.match(html, /notification-toggle/);
+    assert.match(html, /report-issue/);
+    assert.match(html, /report-dialog/);
     assert.match(html, /endpoint-setup/);
     assert.match(html, /endpoint-form/);
     assert.match(html, /endpoint-forget/);
@@ -356,11 +359,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /attachments/);
     assert.match(script, /stream_unavailable/);
     assert.match(script, /registerPush/);
-    assert.match(script, /const capacitorPush = window\.Capacitor\?\.Plugins\?\.PushNotifications/);
-    assert.match(script, /registerNativePushWithServer/);
-    assert.match(script, /pushNotificationActionPerformed/);
-    assert.match(script, /api\/push\/native-status/);
-    assert.match(script, /Unavailable/);
+    assert.doesNotMatch(script, /capacitorPush|registerNativePushWithServer|pushNotificationActionPerformed|api\/push\/native-status/);
     assert.match(script, /jcode-mobile-endpoint/);
     assert.match(script, /localStorage\.removeItem\('jcode-mobile-endpoint'\)/);
     assert.match(script, /isNativePlatform/);
@@ -398,6 +397,8 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(style, /\.attach-button/);
     assert.match(style, /\.side-actions/);
     assert.match(style, /\.notification-status/);
+    assert.match(style, /\.link-button/);
+    assert.match(style, /\.control-dialog form textarea/);
     const serviceWorker = await fetch(app.base + '/sw.js');
     assert.equal(serviceWorker.status, 200);
     assert.match(await serviceWorker.text(), /showNotification/);

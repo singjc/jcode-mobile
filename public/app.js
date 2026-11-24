@@ -4,17 +4,12 @@ const app = $('app'), login = $('login');
 const endpointSetup = $('endpoint-setup');
 const capacitorNative = Boolean(window.Capacitor?.isNativePlatform?.());
 const capacitorApp = window.Capacitor?.Plugins?.App || window.Capacitor?.registerPlugin?.('App');
-const capacitorPush = window.Capacitor?.Plugins?.PushNotifications || window.Capacitor?.registerPlugin?.('PushNotifications');
 const nativeLocalOrigin = ['http:', 'https:'].includes(location.protocol) && location.hostname === 'localhost' && !location.port;
 const nativeApp = capacitorNative || location.protocol === 'capacitor:' || nativeLocalOrigin;
 if (nativeApp) document.documentElement.classList.add('native-app');
 const state = { sessions: [], active: null, eventSource: null, live: null, liveText: '', attachments: [], knownPermissions: new Set(), toolCards: new Map(), filter: 'all', streamGeneration: 0, activity: 'done', settings: null, backgroundTasks: new Map(), backgroundReason: '' };
 let toastTimer;
 let pushRegistration;
-let nativePushListenersReady = false;
-let nativePushToken;
-function nativePushStorageKey() { return `jcode-mobile-native-push:${nativePushPlatform()}`; }
-function restoreNativePushToken() { if (nativeApp) nativePushToken = localStorage.getItem(nativePushStorageKey()) || undefined; }
 function toast(message) { const t = $('toast'); t.textContent = message; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 4200); }
 function normalizeEndpoint(value) {
   try {
@@ -39,64 +34,11 @@ function base64ToBytes(value) {
   return Uint8Array.from(decoded, (character) => character.charCodeAt(0));
 }
 function pushStatus() {
-  if (nativeApp) return nativePushToken ? 'Notifications are on.' : 'Notifications are off.';
   if (!('Notification' in window)) return 'Notifications are not supported in this browser.';
   if (Notification.permission === 'denied') return 'Notifications are blocked in this browser.';
   return pushRegistration?.pushManager ? 'Notifications are off.' : 'Notifications are not set up.';
 }
-function nativePushPlatform() {
-  return window.Capacitor?.getPlatform?.() || (navigator.userAgent.includes('Android') ? 'android' : 'ios');
-}
-async function registerNativePushWithServer(token) {
-  const result = await post('/api/push/register', { platform: nativePushPlatform(), token, preferences: { review: true, done: true } });
-  nativePushToken = token;
-  localStorage.setItem(nativePushStorageKey(), token);
-  if (result?.providerConfigured === false) $('notification-status').textContent = 'Registered, but the workstation push provider is not configured yet.';
-}
-async function setupNativePushListeners() {
-  if (!nativeApp || !capacitorPush || nativePushListenersReady || typeof capacitorPush.addListener !== 'function') return;
-  nativePushListenersReady = true;
-  await capacitorPush.addListener('registration', ({ value }) => {
-    void registerNativePushWithServer(value).catch((error) => { $('notification-status').textContent = error.message; });
-  });
-  await capacitorPush.addListener('registrationError', (error) => {
-    $('notification-status').textContent = error?.error || 'Notification registration failed.';
-  });
-  await capacitorPush.addListener('pushNotificationReceived', (notification) => {
-    toast(notification?.title || notification?.body || 'New JCode notification');
-  });
-  await capacitorPush.addListener('pushNotificationActionPerformed', ({ notification }) => {
-    const data = notification?.data || {};
-    const target = data.url || (data.sessionId ? `/?session=${encodeURIComponent(data.sessionId)}` : '');
-    if (target) location.href = target;
-  });
-}
-async function toggleNativePushNotifications() {
-  if (!capacitorPush) throw new Error('Native notifications are not available.');
-  if (nativePushToken) {
-    await post('/api/push/unregister', { platform: nativePushPlatform(), token: nativePushToken });
-    await capacitorPush.unregister?.();
-    nativePushToken = undefined;
-    localStorage.removeItem(nativePushStorageKey());
-    $('notification-status').textContent = 'Notifications are off.';
-    return;
-  }
-  const providerStatus = await request('/api/push/native-status');
-  const platform = nativePushPlatform();
-  if (!providerStatus?.configured?.[platform]) {
-    throw new Error(`Native ${platform} push is not configured on this workstation yet.`);
-  }
-  await setupNativePushListeners();
-  const permission = await capacitorPush.requestPermissions();
-  if (permission.receive !== 'granted') {
-    $('notification-status').textContent = 'Notifications are off.';
-    return;
-  }
-  await capacitorPush.register();
-  $('notification-status').textContent = 'Waiting for notification registration…';
-}
 async function registerPush() {
-  if (nativeApp) throw new Error('Browser push notifications are not configured in the native app.');
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Web Push is not supported in this browser');
   pushRegistration ||= await navigator.serviceWorker.register('/sw.js');
   return pushRegistration;
@@ -106,11 +48,6 @@ async function togglePushNotifications() {
   const button = $('notification-toggle');
   button.disabled = true;
   try {
-    if (nativeApp) {
-      await toggleNativePushNotifications();
-      button.textContent = nativePushToken ? 'Turn off notifications' : 'Enable notifications';
-      return;
-    }
     const registration = await registerPush();
     const existing = await registration.pushManager.getSubscription();
     if (existing) {
@@ -988,26 +925,13 @@ $('new-form').addEventListener('submit', async (event) => {
 });
 $('notification-settings').addEventListener('click', async () => {
   const dialog = $('notification-dialog');
-  await setupNativePushListeners();
   $('notification-status').textContent = pushStatus();
   try {
-    const registration = nativeApp ? null : await registerPush();
-    const subscription = nativeApp ? null : await registration.pushManager.getSubscription();
-    if (nativeApp) {
-      const nativeStatus = await request('/api/push/native-status');
-      const platform = nativePushPlatform();
-      const configured = Boolean(nativeStatus?.configured?.[platform]);
-      $('notification-status').textContent = configured
-        ? pushStatus()
-        : `Native ${platform} push is not configured on this workstation yet.`;
-      $('notification-toggle').disabled = !configured && !nativePushToken;
-      $('notification-toggle').textContent = nativePushToken ? 'Turn off notifications' : (configured ? 'Enable notifications' : 'Unavailable');
-    } else {
-      $('notification-status').textContent = subscription ? 'Notifications are on.' : pushStatus();
-      $('notification-toggle').disabled = false;
-      $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
-    }
-    if (!nativeApp) $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
+    const registration = await registerPush();
+    const subscription = await registration.pushManager.getSubscription();
+    $('notification-status').textContent = subscription ? 'Notifications are on.' : pushStatus();
+    $('notification-toggle').disabled = false;
+    $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
   } catch (error) {
     $('notification-status').textContent = error.message;
     $('notification-toggle').disabled = true;
@@ -1028,7 +952,7 @@ $('report-form').addEventListener('submit', async (event) => {
   const submitButton = $('report-form').querySelector('button[type="submit"]');
   submitButton.disabled = true; status.textContent = 'Submitting…';
   try {
-    const result = await post('/api/issue-report', { title: $('report-title').value.trim(), description: $('report-body').value.trim(), diagnostics: $('report-include-session').checked && state.active ? `Selected session: ${state.active}` : undefined });
+    const result = await post('/api/issue-report', { title: $('report-title').value.trim(), description: $('report-body').value.trim(), session_id: $('report-include-session').checked && state.active ? state.active : undefined });
     status.textContent = result.submitted ? 'Report submitted. Thank you.' : `Report saved locally as ${result.reportId}. GitHub submission is not configured on this workstation.`;
     if (result.url) { const link = document.createElement('a'); link.href = result.url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = ' Open report'; status.append(link); }
     $('report-form').reset();
@@ -1047,7 +971,6 @@ if (nativeApp) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadHistory(); loadUsage(state.active); loadSettings(state.active); } } });
 setInterval(() => { if (!document.hidden && !app.classList.contains('hidden')) { refreshSessions(true); if (state.active) { loadUsage(state.active); loadSettings(state.active); } } }, 20_000);
 (async () => {
-  restoreNativePushToken();
   try {
     if (nativeApp && !storedEndpoint()) { showEndpointSetup(); return; }
     const { authenticated } = await request('/api/auth');

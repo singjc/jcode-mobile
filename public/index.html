@@ -54,7 +54,7 @@
       <header class="side-top">
         <div class="brand-mark">J<span>›</span></div>
         <div class="brand-copy"><strong>JCode</strong><small>MOBILE</small></div>
-        <div class="side-actions"><button class="icon-btn" id="notification-settings" title="Notification settings" aria-label="Notification settings" aria-haspopup="dialog">♢</button><button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button></div>
+        <div class="side-actions"><button class="icon-btn web-only" id="notification-settings" title="Notification settings" aria-label="Notification settings" aria-haspopup="dialog">♢</button><button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button></div>
       </header>
       <section class="machine-panel">
         <div class="machine-icon">⌘</div>
@@ -138,7 +138,7 @@
       <form id="report-form">
         <label>Summary<input id="report-title" required maxlength="120" placeholder="What went wrong?"></label>
         <label>Details<textarea id="report-body" required maxlength="12000" rows="7" placeholder="Steps to reproduce, expected result, and what you saw"></textarea></label>
-        <label class="checkbox-label"><input id="report-include-session" type="checkbox" checked> Include the selected session ID and status</label>
+        <label class="checkbox-label"><input id="report-include-session" type="checkbox" checked> Include the selected session ID with recent logs</label>
         <div class="dialog-actions"><button id="report-cancel" class="secondary" type="button">Cancel</button><button class="primary" type="submit">Submit report</button></div>
         <p id="report-status" class="error-text" role="status"></p>
       </form>

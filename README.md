@@ -101,7 +101,7 @@ npm run cap:android
 npm run cap:ios
 ```
 
-The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include a debug APK for device testing. Production Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Native push setup is documented in [Native push notifications](docs/NATIVE_PUSH.md).
+The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include a debug APK for device testing. Production Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Notifications are intentionally provided through the browser or installed web app, avoiding per-workstation Firebase or APNs setup.
 
 To install an Android test build, open the latest alpha release on the repository release page and download the APK asset. Android may ask you to allow installation from the browser or file manager used to open it. Alpha APKs are for private testing only.
 
@@ -128,16 +128,17 @@ The browser profiles check layout and browser behavior. They are not a replaceme
 
 ## Current limits
 
-- Native push notifications require Firebase configuration for Android or APNs signing and credentials for iOS. See [Native push notifications](docs/NATIVE_PUSH.md).
+- Notifications use the browser Web Push flow. Android Chrome can use the private HTTPS address directly. iPhone users should add the site to the Home Screen before enabling notifications.
 - Full-history paging is not implemented. The interface shows a bounded recent transcript.
 - Some activity, account, usage, and limit fields depend on the installed JCode bridge.
-- Browser and native push notifications are opt-in, require provider configuration for remote delivery, and depend on the local Mobile service remaining available.
+- Browser push notifications are opt-in and depend on the local Mobile service remaining available.
+- The **Report an issue** action collects the latest bounded, redacted Mobile logs. Configure `JCODE_MOBILE_GITHUB_TOKEN` and `JCODE_MOBILE_GITHUB_REPOSITORY` to submit reports directly to GitHub, or leave them unset to save reports locally.
 - On some mobile browsers, notifications may require installing JCode Mobile as a home-screen app.
 - Physical Android and iPhone test runners are separate from the container-based CI suite.
 - JCode Mobile is not a hosted service and does not add cloud inference.
 
 ## Project documents
 
-- [Native push notifications](docs/NATIVE_PUSH.md)
+- [Native push notifications](docs/NATIVE_PUSH.md) (legacy design notes)
 - [Changelog](CHANGELOG.md)
 - [Release cycle](docs/release-cycle.md)

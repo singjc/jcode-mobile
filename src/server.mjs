@@ -324,7 +324,9 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           const body = await bodyJson(req, 20_000);
           if (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.length > 160) throw bad('Title must be 3–160 characters');
           if (typeof body.description !== 'string' || body.description.trim().length < 10 || body.description.length > 10_000) throw bad('Description must be 10–10,000 characters');
-          const diagnostics = typeof body.diagnostics === 'string' ? body.diagnostics.slice(0, 50_000) : await collectDiagnostics(configHome);
+          if (body.session_id !== undefined && (typeof body.session_id !== 'string' || !ID_PATTERN.test(body.session_id))) throw bad('Invalid session ID');
+          const selectedSession = body.session_id ? `\nSelected session: ${body.session_id}` : '';
+          const diagnostics = `${await collectDiagnostics(configHome)}${selectedSession}`.slice(0, 50_000);
           return json(res, 201, await submitIssueReport({ configHome, title: body.title.trim(), description: body.description.trim(), diagnostics }));
         }
         if (route === '/api/push/register' && method === 'POST') {

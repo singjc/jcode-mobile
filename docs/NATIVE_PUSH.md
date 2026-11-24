@@ -1,6 +1,8 @@
-# Native push notifications
+# Native push notifications (legacy)
 
-JCode Mobile supports opt-in push notifications in the Android and iOS Capacitor apps. The browser Web Push flow remains available separately.
+Native push is no longer exposed by the JCode Mobile user-facing app. The supported notification path is browser Web Push through the private HTTPS workstation address. This document is retained as historical implementation notes for the abandoned Firebase/APNs path.
+
+This legacy document describes the abandoned native push prototype. It is not part of the supported user-facing notification flow.
 
 ## What is implemented
 
@@ -11,7 +13,7 @@ JCode Mobile supports opt-in push notifications in the Android and iOS Capacitor
 - Tapping a notification opens the associated JCode session.
 - Disabling notifications unregisters the device token.
 
-The workstation can register tokens without provider credentials, but it cannot deliver remote notifications until the matching provider is configured.
+The workstation can register tokens without provider credentials, but this legacy path is no longer enabled by the shipped client.
 
 ## Android setup
 

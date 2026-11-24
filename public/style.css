@@ -131,6 +131,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .state-badge.approval { color: #fde68a; background: #4b3b25; }
 .state-badge.idle { color: #a7f3d0; background: #1f4138; }
 .side-footer { display: flex; justify-content: space-between; padding: 11px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.link-button { padding: 0; border: 0; color: var(--muted); background: transparent; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.link-button:hover { color: #eef2ff; }
 .main-view { display: flex; flex: 1; flex-direction: column; min-width: 0; background: radial-gradient(circle at 50% 0, #151d33 0, var(--bg) 42%); }
 .chat-header { display: flex; align-items: center; gap: 9px; min-height: 76px; padding: 12px 22px; border-bottom: 1px solid var(--line); background: #0c111ccc; backdrop-filter: blur(18px); }
 .back-btn { display: none; }
@@ -222,6 +224,12 @@ dialog.control-dialog::backdrop { background:#02040aaa; backdrop-filter:blur(5px
 .dialog-close:hover { color:#fff; background:#2a3560; }
 .control-dialog .usage-grid { margin:0; }
 .control-dialog .model-controls-grid { padding:0; }
+.control-dialog form label { display:block; margin:14px 0 6px; color:#cbd5e1; font-size:11px; font-weight:700; }
+.control-dialog form input, .control-dialog form textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:9px; color:#eef2ff; background:var(--panel); resize:vertical; }
+.control-dialog form textarea { min-height:130px; line-height:1.45; }
+.control-dialog .checkbox-label { display:flex; align-items:center; gap:7px; color:var(--muted); font-weight:500; }
+.control-dialog .checkbox-label input { width:auto; }
+.dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .attach-button { display:flex; align-items:center; gap:4px; min-height:32px; padding:5px 8px; border:1px solid var(--line); border-radius:9px; color:#b9c5dc; background:var(--panel); font-size:11px; font-weight:700; cursor:pointer; }
 .attach-button:hover { border-color:var(--accent-strong); color:#fff; background:#2a3560; }
 .attach-button input { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
