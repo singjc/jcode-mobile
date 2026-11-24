@@ -128,8 +128,10 @@ async function togglePushNotifications() {
     await post('/api/push/subscribe', subscription.toJSON());
     statusText.textContent = 'Notifications are on.';
     button.textContent = 'Turn off notifications';
-  } catch (error) { statusText.textContent = error.message; }
-  finally { button.disabled = false; }
+  } catch (error) {
+    statusText.textContent = error.message;
+    toast(error.message);
+  } finally { button.disabled = false; }
 }
 async function request(route, options = {}) {
   const response = await fetch(apiRoute(route), {
@@ -994,14 +996,23 @@ $('notification-settings').addEventListener('click', async () => {
     if (nativeApp) {
       const nativeStatus = await request('/api/push/native-status');
       const platform = nativePushPlatform();
-      $('notification-status').textContent = nativeStatus?.configured?.[platform]
+      const configured = Boolean(nativeStatus?.configured?.[platform]);
+      $('notification-status').textContent = configured
         ? pushStatus()
         : `Native ${platform} push is not configured on this workstation yet.`;
+      $('notification-toggle').disabled = !configured && !nativePushToken;
+      $('notification-toggle').textContent = nativePushToken ? 'Turn off notifications' : (configured ? 'Enable notifications' : 'Unavailable');
     } else {
       $('notification-status').textContent = subscription ? 'Notifications are on.' : pushStatus();
+      $('notification-toggle').disabled = false;
+      $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
     }
-    $('notification-toggle').textContent = nativeApp ? (nativePushToken ? 'Turn off notifications' : 'Enable notifications') : (subscription ? 'Turn off notifications' : 'Enable notifications');
-  } catch (error) { $('notification-status').textContent = error.message; }
+    if (!nativeApp) $('notification-toggle').textContent = subscription ? 'Turn off notifications' : 'Enable notifications';
+  } catch (error) {
+    $('notification-status').textContent = error.message;
+    $('notification-toggle').disabled = true;
+    $('notification-toggle').textContent = 'Unavailable';
+  }
   dialog.showModal();
 });
 $('notification-toggle').addEventListener('click', togglePushNotifications);

@@ -343,6 +343,7 @@ test('serves fixed static files without directory traversal', async () => {
     assert.match(script, /registerNativePushWithServer/);
     assert.match(script, /pushNotificationActionPerformed/);
     assert.match(script, /api\/push\/native-status/);
+    assert.match(script, /Unavailable/);
     assert.match(script, /jcode-mobile-endpoint/);
     assert.match(script, /localStorage\.removeItem\('jcode-mobile-endpoint'\)/);
     assert.match(script, /isNativePlatform/);
