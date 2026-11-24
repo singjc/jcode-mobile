@@ -25,6 +25,8 @@ The workstation can register tokens without provider credentials, but it cannot 
 npm exec --yes --package=node@22 -- npx cap sync android
 ```
 
+The public alpha APK does not contain a project-specific `google-services.json`, so Android native push remains unavailable in that APK until a custom Firebase-configured build is produced. The app now checks the workstation provider before invoking native registration and shows a setup message instead of attempting an unsafe registration.
+
 Android 13 and newer require runtime notification permission. JCode Mobile requests this when the user enables notifications.
 
 ## iOS setup

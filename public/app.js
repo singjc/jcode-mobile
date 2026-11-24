@@ -81,6 +81,11 @@ async function toggleNativePushNotifications() {
     $('notification-status').textContent = 'Notifications are off.';
     return;
   }
+  const providerStatus = await request('/api/push/native-status');
+  const platform = nativePushPlatform();
+  if (!providerStatus?.configured?.[platform]) {
+    throw new Error(`Native ${platform} push is not configured on this workstation yet.`);
+  }
   await setupNativePushListeners();
   const permission = await capacitorPush.requestPermissions();
   if (permission.receive !== 'granted') {
@@ -986,7 +991,15 @@ $('notification-settings').addEventListener('click', async () => {
   try {
     const registration = nativeApp ? null : await registerPush();
     const subscription = nativeApp ? null : await registration.pushManager.getSubscription();
-    $('notification-status').textContent = nativeApp ? pushStatus() : (subscription ? 'Notifications are on.' : pushStatus());
+    if (nativeApp) {
+      const nativeStatus = await request('/api/push/native-status');
+      const platform = nativePushPlatform();
+      $('notification-status').textContent = nativeStatus?.configured?.[platform]
+        ? pushStatus()
+        : `Native ${platform} push is not configured on this workstation yet.`;
+    } else {
+      $('notification-status').textContent = subscription ? 'Notifications are on.' : pushStatus();
+    }
     $('notification-toggle').textContent = nativeApp ? (nativePushToken ? 'Turn off notifications' : 'Enable notifications') : (subscription ? 'Turn off notifications' : 'Enable notifications');
   } catch (error) { $('notification-status').textContent = error.message; }
   dialog.showModal();
