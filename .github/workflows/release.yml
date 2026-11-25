@@ -74,7 +74,7 @@ jobs:
           package_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
           apk="dist/jcode-mobile-${GITHUB_REF_NAME}-debug.apk"
           npm_package="$(find dist -maxdepth 1 -name '*.tgz' -print -quit)"
-          npm sbom --sbom-format cyclonedx > dist/jcode-mobile-${GITHUB_REF_NAME}-sbom.cdx.json
+          node scripts/generate-sbom.mjs > dist/jcode-mobile-${GITHUB_REF_NAME}-sbom.cdx.json
           node --input-type=module - "$package_version" "$apk" "$npm_package" <<'EOF'
           import { writeFileSync } from 'node:fs';
           const metadata = {
