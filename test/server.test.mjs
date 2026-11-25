@@ -52,6 +52,34 @@ test('private by default; password persists in owner-only file', async () => {
   } finally { await app.close(); }
 });
 
+test('exposes hardened health responses and bounds report submissions', async () => {
+  const app = await fixture();
+  try {
+    const ready = await fetch(app.base + '/readyz');
+    assert.equal(ready.status, 200);
+    assert.equal((await ready.json()).ok, true);
+    assert.equal(ready.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(ready.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.match(ready.headers.get('permissions-policy'), /camera=\(\)/);
+
+    const oversized = await fetch(app.base + '/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: app.base },
+      body: JSON.stringify({ password: 'x'.repeat(20_000) })
+    });
+    assert.equal(oversized.status, 413);
+
+    const login = await app.post('/api/login', { password: app.password });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    for (let i = 0; i < 5; i++) {
+      const report = await app.post('/api/issue-report', { title: `Report ${i}`, description: 'A sufficiently detailed report.' }, cookie);
+      assert.equal(report.status, 201);
+    }
+    const limited = await app.post('/api/issue-report', { title: 'Report six', description: 'A sufficiently detailed report.' }, cookie);
+    assert.equal(limited.status, 429);
+  } finally { await app.close(); }
+});
+
 test('supports credentialed native app login without widening browser CORS', async () => {
   const app = await fixture();
   try {

@@ -17,6 +17,8 @@ const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'Cache-Control': 'no-store'
 };
@@ -34,6 +36,9 @@ const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 const MAX_ATTACHMENT_TOTAL = 16 * 1024 * 1024;
 const MAX_ATTACHMENTS = 5;
 const MAX_SEND_BODY_BYTES = 24 * 1024 * 1024;
+const MAX_ISSUE_REPORTS_PER_HOUR = 5;
+const MAX_TRACKED_CLIENTS = 10_000;
+const REQUEST_TIMEOUT_MS = 30_000;
 const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
 const VAPID_SUBJECT = 'https://github.com/1jehuang/jcode-mobile';
 async function loadPassword(configHome) {
@@ -129,6 +134,8 @@ function normalizePushSubscription(value) {
 async function bodyJson(req, maxBytes = 16_384) {
   const type = (req.headers['content-type'] ?? '').split(';')[0];
   if (type !== 'application/json') throw bad('JSON request required', 415);
+  const declaredLength = Number(req.headers['content-length']);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw bad('Request too large', 413);
   let len = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -199,6 +206,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
   const nativePushState = await loadNativePushDevices(configHome);
   const nativePushProviders = await loadNativePushProviders();
   const failures = new Map();
+  const issueReports = new Map();
   const events = new Set();
   const sessionLabels = new Map();
 
@@ -281,9 +289,14 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         .find((x) => x.startsWith(COOKIE_NAME + '='))?.slice(COOKIE_NAME.length + 1);
       const authenticated = cookie && constantMatch(cookie, sessionSecret);
       if (route === '/healthz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
+      if (route === '/readyz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
       if (route === '/api/auth' && method === 'GET') return json(res, 200, { authenticated: !!authenticated });
       if (route === '/api/login' && method === 'POST') {
         const ip = req.socket.remoteAddress || '';
+        if (failures.size > MAX_TRACKED_CLIENTS) {
+          for (const [key, value] of failures) if (Date.now() >= value.after) failures.delete(key);
+          while (failures.size > MAX_TRACKED_CLIENTS) failures.delete(failures.keys().next().value);
+        }
         const prior = failures.get(ip) || { count: 0, after: 0 };
         if (prior.count >= 6 && Date.now() < prior.after) throw bad('Too many attempts. Retry later.', 429);
         const body = await bodyJson(req);
@@ -325,6 +338,16 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           if (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.length > 160) throw bad('Title must be 3–160 characters');
           if (typeof body.description !== 'string' || body.description.trim().length < 10 || body.description.length > 10_000) throw bad('Description must be 10–10,000 characters');
           if (body.session_id !== undefined && (typeof body.session_id !== 'string' || !ID_PATTERN.test(body.session_id))) throw bad('Invalid session ID');
+          const ip = req.socket.remoteAddress || '';
+          const now = Date.now();
+          if (issueReports.size > MAX_TRACKED_CLIENTS) {
+            for (const [key, value] of issueReports) if (now - value.startedAt >= 60 * 60_000) issueReports.delete(key);
+            while (issueReports.size > MAX_TRACKED_CLIENTS) issueReports.delete(issueReports.keys().next().value);
+          }
+          const reportState = issueReports.get(ip);
+          if (reportState && now - reportState.startedAt < 60 * 60_000 && reportState.count >= MAX_ISSUE_REPORTS_PER_HOUR) throw bad('Too many issue reports. Retry later.', 429);
+          if (!reportState || now - reportState.startedAt >= 60 * 60_000) issueReports.set(ip, { startedAt: now, count: 1 });
+          else reportState.count += 1;
           const selectedSession = body.session_id ? `\nSelected session: ${body.session_id}` : '';
           const diagnostics = `${await collectDiagnostics(configHome)}${selectedSession}`.slice(0, 50_000);
           return json(res, 201, await submitIssueReport({ configHome, title: body.title.trim(), description: body.description.trim(), diagnostics }));
@@ -481,6 +504,9 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
     }
   }
   const server = http.createServer(handler);
+  server.requestTimeout = REQUEST_TIMEOUT_MS;
+  server.headersTimeout = 10_000;
+  server.keepAliveTimeout = 5_000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
   return { server, passFile, address: server.address(), close: () => new Promise((resolve) => {
     removeEventListener();
