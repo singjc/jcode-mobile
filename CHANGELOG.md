@@ -5,7 +5,10 @@ All notable user-facing changes are recorded here.
 ## Unreleased
 
 - Improved release checks and service recovery.
-- Added automated GitHub Actions release packaging.
+- Added automated release packaging with checksums, SBOM metadata, and a stable-release signing gate.
+- Synchronized Android and iOS native version metadata with `package.json`.
+- Hardened request limits, security headers, readiness reporting, and issue-report throttling.
+- Added in-app issue reporting with redacted diagnostics and a local fallback.
 - Added Capacitor Android and iOS project targets with native first-run workstation endpoint setup.
 - Added credentialed native API support for the private HTTPS workstation endpoint.
 - Added optional browser push notifications for permission requests and completed turns.

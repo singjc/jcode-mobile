@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci
-      - run: npx cap sync android
+      - run: npm run native:version && npx cap sync android
       - run: test -f android/settings.gradle
 
   android-emulator:
@@ -44,7 +44,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci
-      - run: npx cap sync android
+      - run: npm run native:version && npx cap sync android
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-jcode-mobile-kvm.rules
@@ -86,7 +86,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx cap sync ios
+      - run: npm run native:version && npx cap sync ios
       - run: test -f ios/App/App.xcodeproj/project.pbxproj
 
   ios-simulator:
@@ -100,7 +100,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx cap sync ios
+      - run: npm run native:version && npx cap sync ios
       - name: Select an available iPhone simulator
         shell: bash
         run: |

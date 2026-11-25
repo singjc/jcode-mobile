@@ -20,7 +20,7 @@ JCode Mobile runs on the workstation that runs JCode. It connects to the existin
 - Shows model, provider, account, effort, usage, and reported limits when the bridge provides them.
 - Supports model and reasoning-effort changes when the bridge supports them.
 - Handles tool approval requests with explicit allow or deny actions.
-- Offers optional browser or native notifications for permission requests and completed turns.
+- Offers optional browser notifications for permission requests and completed turns.
 - Provides a dark responsive interface for Android Chrome and desktop browsers.
 
 ## Requirements
@@ -101,7 +101,7 @@ npm run cap:android
 npm run cap:ios
 ```
 
-The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include a debug APK for device testing. Production Android distribution needs an app signing setup. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Notifications are intentionally provided through the browser or installed web app, avoiding per-workstation Firebase or APNs setup.
+The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include an unsigned debug APK for private device testing. It is not a production-signed application, must not be used for public distribution, and may not be upgrade-compatible with a future signed application. Stable tags are blocked until the repository's production signing gate is explicitly enabled after a real signed-build review. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Notifications are intentionally provided through the browser or installed web app, avoiding per-workstation Firebase or APNs setup.
 
 To install an Android test build, open the latest alpha release on the repository release page and download the APK asset. Android may ask you to allow installation from the browser or file manager used to open it. Alpha APKs are for private testing only.
 
@@ -125,6 +125,24 @@ npm run check
 GitHub Actions runs the checks on pushes and pull requests. It also runs Playwright tests against an isolated mock bridge for desktop Chromium, Android-sized Chromium, and iPhone-sized WebKit. Native CI builds and launches the Android app in an Android emulator and the iOS app in an iOS Simulator. These tests capture screenshots as workflow artifacts, but do not connect to real sessions.
 
 The browser profiles check layout and browser behavior. They are not a replacement for testing on physical Android and iPhone devices.
+
+## Release artifacts and production gates
+
+Every alpha or beta release includes:
+
+- the unsigned debug APK for private device testing,
+- the npm package archive,
+- a CycloneDX SBOM,
+- `SHA256SUMS.txt` for offline checksum verification, and
+- release metadata containing the tag, source commit, artifact names, and release type.
+
+Verify downloaded files before opening them:
+
+```bash
+sha256sum --check SHA256SUMS.txt
+```
+
+The checksum proves that a file matches the published release. It does not prove that the unsigned APK is safe for production or that the source was independently reviewed. Production Android distribution requires a separately configured, protected keystore, a signed release build, signature verification, upgrade-path testing, and store or managed-device policy review. iOS distribution likewise requires Apple distribution credentials and platform review. Do not treat an alpha/beta release as production-ready.
 
 ## Current limits
 

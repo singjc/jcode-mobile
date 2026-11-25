@@ -29,11 +29,12 @@
     "service": "node bin/jcode-mobile.mjs",
     "smoke": "node scripts/smoke.mjs",
     "e2e": "playwright test",
-    "cap:sync": "npx cap sync",
+    "native:version": "node scripts/native-version.mjs",
+    "cap:sync": "npm run native:version && npx cap sync",
     "cap:android": "npx cap open android",
     "cap:ios": "npx cap open ios",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check src/server.mjs && node --check src/native-push.mjs && node --check src/jcode.mjs && node --check public/app.js && node --check public/sw.js && node --check scripts/launcher.mjs && node --check scripts/smoke.mjs && node --check scripts/e2e-server.mjs && npm test"
+    "check": "node --check src/server.mjs && node --check src/native-push.mjs && node --check src/jcode.mjs && node --check public/app.js && node --check public/sw.js && node --check scripts/launcher.mjs && node --check scripts/native-version.mjs && node --check scripts/smoke.mjs && node --check scripts/e2e-server.mjs && npm test"
   },
   "dependencies": {
     "@1jehuang/jcode-sdk": "^1.2.0",

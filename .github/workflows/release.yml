@@ -43,8 +43,19 @@ jobs:
           package_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
           test "$base_version" = "$package_version"
 
+      - name: Enforce production signing gate
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            echo "Stable releases are blocked: this workflow only builds an unsigned debug APK." >&2
+            echo "Add and review a protected production signing build before publishing a stable tag." >&2
+            echo "Use a hyphenated alpha/beta tag for unsigned debug validation, for example v0.1.8-alpha.1." >&2
+            exit 1
+          fi
+
       - name: Prepare Android project
         run: |
+          npm run native:version
           npx cap sync android
           chmod +x android/gradlew
 
@@ -56,6 +67,35 @@ jobs:
           mkdir -p dist
           npm pack --pack-destination dist
           cp android/app/build/outputs/apk/debug/app-debug.apk "dist/jcode-mobile-${GITHUB_REF_NAME}-debug.apk"
+
+      - name: Generate release metadata and SBOM
+        shell: bash
+        run: |
+          package_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
+          apk="dist/jcode-mobile-${GITHUB_REF_NAME}-debug.apk"
+          npm_package="$(find dist -maxdepth 1 -name '*.tgz' -print -quit)"
+          npm sbom --sbom-format cyclonedx > dist/jcode-mobile-${GITHUB_REF_NAME}-sbom.cdx.json
+          node --input-type=module - "$package_version" "$apk" "$npm_package" <<'EOF'
+          import { writeFileSync } from 'node:fs';
+          const metadata = {
+            tag: process.env.GITHUB_REF_NAME,
+            commit: process.env.GITHUB_SHA,
+            packageVersion: process.argv[2],
+            releaseType: process.env.GITHUB_REF_NAME.includes('-') ? 'debug-prerelease' : 'production-signed-required',
+            artifacts: [process.argv[3], process.argv[4], `jcode-mobile-${process.env.GITHUB_REF_NAME}-sbom.cdx.json`],
+            verification: 'See SHA256SUMS.txt. Debug APKs are unsigned and must not be used for production distribution.'
+          };
+          writeFileSync(`dist/jcode-mobile-${process.env.GITHUB_REF_NAME}-release.json`, `${JSON.stringify(metadata, null, 2)}\n`);
+          EOF
+          (cd dist && sha256sum "$(basename "$apk")" "$(basename "$npm_package")" "jcode-mobile-${GITHUB_REF_NAME}-sbom.cdx.json" "jcode-mobile-${GITHUB_REF_NAME}-release.json") > dist/SHA256SUMS.txt
+
+      - name: Verify release artifacts
+        shell: bash
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          test -s "dist/jcode-mobile-${GITHUB_REF_NAME}-debug.apk"
+          test -s "dist/jcode-mobile-${GITHUB_REF_NAME}-sbom.cdx.json"
+          test -s "dist/jcode-mobile-${GITHUB_REF_NAME}-release.json"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
