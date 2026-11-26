@@ -70,6 +70,7 @@ jcode-mobile service start
 jcode-mobile service status
 jcode-mobile service restart
 jcode-mobile service stop
+jcode-mobile service rotate-password
 ```
 
 If the command is not installed, use the project-local form:
@@ -79,9 +80,12 @@ npm run service -- start
 npm run service -- status
 npm run service -- restart
 npm run service -- stop
+npm run service -- rotate-password
 ```
 
 The launcher manages only services that it started. It leaves an external JCode bridge alone. If it finds an old Mobile process without the current health endpoint, it refreshes Mobile without restarting the bridge.
+
+`rotate-password` generates a new owner password, replaces the `password` file atomically with mode `0600`, clears the persisted `sessions.json` file, and restarts a Mobile process managed by this launcher. The new password is printed exactly once to the local terminal. If Mobile is running outside this launcher, stop it first so it can load the new password.
 
 ## Installed mobile apps
 
@@ -157,6 +161,10 @@ The checksum proves that a file matches the published release. It does not prove
 
 ## Project documents
 
+- [Security policy](SECURITY.md)
+- [Physical device release checklist](docs/device-release-checklist.md)
+- [Security review](docs/security-review.md)
+- [Staged rollout plan](docs/staged-rollout.md)
 - [Native push notifications](docs/NATIVE_PUSH.md) (legacy design notes)
 - [Changelog](CHANGELOG.md)
 - [Release cycle](docs/release-cycle.md)

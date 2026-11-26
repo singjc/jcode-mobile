@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,6 +117,28 @@ test('direct CLI maps service status to the background launcher', async () => {
     const shorthand = await run(process.execPath, ['bin/jcode-mobile.mjs', 'status'], { cwd: root, env });
     assert.match(shorthand.stdout, /bridge=NOT_RUNNING/);
     assert.match(shorthand.stdout, /mobile=NOT_RUNNING/);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('rotate-password atomically replaces private credentials and invalidates sessions', async () => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-rotate-'));
+  const config = path.join(temp, '.config', 'jcode-mobile');
+  const env = { ...process.env, HOME: temp, JCODE_MOBILE_STATE_DIR: path.join(temp, 'state'), JCODE_MOBILE_EXTERNAL_SCAN: 'none' };
+  await writeFile(path.join(temp, 'placeholder'), '');
+  await mkdir(config, { recursive: true });
+  await writeFile(path.join(config, 'password'), 'old-password\n');
+  await writeFile(path.join(config, 'sessions.json'), '[{"hash":"' + 'a'.repeat(64) + '","expiresAt":9999999999999}]\n');
+  try {
+    const result = await run(process.execPath, ['scripts/launcher.mjs', 'rotate-password'], { cwd: root, env });
+    const password = result.stdout.match(/New JCode Mobile password \(displayed once\): ([A-Za-z0-9_-]+)/)?.[1];
+    assert.ok(password);
+    assert.equal(result.stdout.match(new RegExp(password, 'g')).length, 1);
+    assert.notEqual(password, 'old-password');
+    assert.equal((await readFile(path.join(config, 'sessions.json'), 'utf8')).trim(), '[]');
+    assert.equal((await stat(path.join(config, 'password'))).mode & 0o777, 0o600);
+    assert.equal((await stat(path.join(config, 'sessions.json'))).mode & 0o777, 0o600);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

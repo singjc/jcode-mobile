@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { access, mkdir, open, readFile, readdir, rm, writeFile, rename } from 'node:fs/promises';
+import { access, chmod, mkdir, open, readFile, readdir, rm, writeFile, rename } from 'node:fs/promises';
 import { constants } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +12,7 @@ const stateDir = path.resolve(process.env.JCODE_MOBILE_STATE_DIR || path.join(RO
 const logsDir = path.join(stateDir, 'logs');
 const stateFile = path.join(stateDir, 'processes.json');
 const lockDir = path.join(stateDir, '.launcher-lock');
+const configDir = path.join(os.homedir(), '.config', 'jcode-mobile');
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const SERVICE_DEFINITIONS = {
@@ -318,6 +321,42 @@ async function down() {
   });
 }
 
+async function replacePrivateFile(file, contents) {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await writeFile(temporary, contents, { mode: 0o600, flag: 'wx' });
+    await chmod(temporary, 0o600);
+    await rename(temporary, file);
+    await chmod(file, 0o600);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+async function rotatePassword() {
+  await withLock(async () => {
+    const state = await readState();
+    const mobile = state.processes.mobile;
+    if (mobile && !await ownedProcess(SERVICE_DEFINITIONS.mobile, mobile)) {
+      delete state.processes.mobile;
+      await writeState(state);
+    }
+    const wasRunning = Boolean(mobile && await ownedProcess(SERVICE_DEFINITIONS.mobile, mobile));
+    if (wasRunning) await stopService('mobile', SERVICE_DEFINITIONS.mobile, state);
+    const password = randomBytes(24).toString('base64url');
+    await replacePrivateFile(path.join(configDir, 'password'), `${password}\n`);
+    await replacePrivateFile(path.join(configDir, 'sessions.json'), '[]\n');
+    await writeState(state);
+    if (wasRunning) {
+      await startReadyMobile(state);
+      await writeState(state);
+    }
+    console.log(`New JCode Mobile password (displayed once): ${password}`);
+    console.log('Existing browser sessions were invalidated.');
+  });
+}
+
 async function restart() {
   await down();
   await up();
@@ -346,11 +385,12 @@ function configuredPrivateAddress(port) {
 }
 
 function help() {
-  console.log('Usage: node scripts/launcher.mjs <up|status|stop|restart>');
+  console.log('Usage: node scripts/launcher.mjs <up|status|stop|restart|rotate-password>');
   console.log('  up       Start JCode api-bridge and JCode Mobile in the background.');
   console.log('  status   Show the services started by this launcher.');
   console.log('  stop     Stop only the services started by this launcher.');
   console.log('  restart  Stop and start the services managed by this launcher.');
+  console.log('  rotate-password  Replace the owner password atomically and invalidate sessions.');
 }
 
 const command = process.argv[2] || 'help';
@@ -359,6 +399,7 @@ try {
   else if (command === 'status') await status();
   else if (command === 'stop' || command === 'down') await down();
   else if (command === 'restart') await restart();
+  else if (command === 'rotate-password') await rotatePassword();
   else help();
 } catch (error) {
   console.error(`Launcher error: ${error.message}`);

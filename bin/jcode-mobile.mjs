@@ -5,22 +5,22 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const launcher = path.join(root, 'scripts', 'launcher.mjs');
-const actions = { start: 'up', stop: 'stop', status: 'status', restart: 'restart' };
+const actions = { start: 'up', stop: 'stop', status: 'status', restart: 'restart', 'rotate-password': 'rotate-password' };
 const [first, second, ...rest] = process.argv.slice(2);
 const scope = actions[first] ? 'service' : first;
 const action = actions[first] ? first : second;
 const extra = actions[first] ? [second, ...rest].filter((value) => value !== undefined) : rest;
 
 function help() {
-  console.log('Usage: jcode-mobile service <start|stop|status|restart>');
-  console.log('       npm run service -- <start|stop|status|restart>');
+  console.log('Usage: jcode-mobile service <start|stop|status|restart|rotate-password>');
+  console.log('       npm run service -- <start|stop|status|restart|rotate-password>');
   console.log('       jcode-mobile --help');
 }
 
 if (scope === '--help' || scope === '-h' || !scope) {
   help();
 } else if (scope !== 'service' || !actions[action] || extra.length) {
-  console.error('Usage: jcode-mobile service <start|stop|status|restart>');
+  console.error('Usage: jcode-mobile service <start|stop|status|restart|rotate-password>');
   process.exitCode = 2;
 } else {
   const child = spawn(process.execPath, [launcher, actions[action]], { cwd: root, stdio: 'inherit', env: process.env });
