@@ -80,6 +80,28 @@ test('exposes hardened health responses and bounds report submissions', async ()
   } finally { await app.close(); }
 });
 
+test('creates independent persistent sessions and revokes only the logged-out token', async () => {
+  const app = await fixture();
+  try {
+    const first = await app.post('/api/login', { password: app.password });
+    const second = await app.post('/api/login', { password: app.password });
+    const firstCookie = first.headers.get('set-cookie').split(';')[0];
+    const secondCookie = second.headers.get('set-cookie').split(';')[0];
+    assert.notEqual(firstCookie, secondCookie);
+    const sessionsFile = path.join(path.dirname(app.passFile), 'sessions.json');
+    const stored = await readFile(sessionsFile, 'utf8');
+    assert.doesNotMatch(stored, new RegExp(firstCookie.split('=')[1]));
+    assert.doesNotMatch(stored, new RegExp(secondCookie.split('=')[1]));
+    const logout = await app.post('/api/logout', {}, firstCookie);
+    assert.equal(logout.status, 200);
+    const revoked = await fetch(app.base + '/api/auth', { headers: { Cookie: firstCookie } });
+    assert.deepEqual(await revoked.json(), { authenticated: false });
+    const remaining = await fetch(app.base + '/api/auth', { headers: { Cookie: secondCookie } });
+    assert.deepEqual(await remaining.json(), { authenticated: true });
+  } finally {
+    await app.close();
+  }
+});
 test('supports credentialed native app login without widening browser CORS', async () => {
   const app = await fixture();
   try {

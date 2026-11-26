@@ -58,29 +58,30 @@ async function loadPassword(configHome) {
   return { password, passFile };
 }
 
-async function loadSessionSecret(configHome) {
-  const secretFile = path.join(configHome, 'session-secret');
-  let invalid = false;
+async function loadSessions(configHome) {
+  const sessionFile = path.join(configHome, 'sessions.json');
   try {
-    const secret = (await fsp.readFile(secretFile, 'utf8')).trim();
-    if (secret.length >= 32) {
-      await fsp.chmod(secretFile, 0o600);
-      return secret;
+    const entries = JSON.parse(await fsp.readFile(sessionFile, 'utf8'));
+    await fsp.chmod(sessionFile, 0o600);
+    const sessions = new Map();
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (typeof entry?.hash === 'string' && /^[a-f0-9]{64}$/.test(entry.hash) && Number.isFinite(entry.expiresAt) && entry.expiresAt > Date.now()) sessions.set(entry.hash, { createdAt: Number(entry.createdAt) || Date.now(), expiresAt: entry.expiresAt });
+      }
     }
-    invalid = true;
+    return { file: sessionFile, sessions };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
+    return { file: sessionFile, sessions: new Map() };
   }
-  const secret = randomBytes(32).toString('base64url');
-  if (invalid) {
-    await fsp.writeFile(secretFile, `${secret}\n`, { mode: 0o600 });
-    return secret;
-  }
-  try { await fsp.writeFile(secretFile, `${secret}\n`, { flag: 'wx', mode: 0o600 }); }
-  catch (error) { if (error.code !== 'EEXIST') throw error; return loadSessionSecret(configHome); }
-  return secret;
 }
 
+async function saveSessions(file, sessions) {
+  const temporary = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  await fsp.writeFile(temporary, `${JSON.stringify([...sessions].map(([hash, value]) => ({ hash, ...value })))}\n`, { mode: 0o600 });
+  await fsp.rename(temporary, file);
+  await fsp.chmod(file, 0o600);
+}
 async function loadPushKeys(configHome) {
   const keyFile = path.join(configHome, 'push-keys.json');
   try {
@@ -199,7 +200,15 @@ function safeHistoryImages(images) {
 
 export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1' } = {}) {
   const { password, passFile } = await loadPassword(configHome);
-  const sessionSecret = await loadSessionSecret(configHome);
+  const sessionState = await loadSessions(configHome);
+  const sessionMaxAge = 7 * 24 * 60 * 60_000;
+  const pruneSessions = () => {
+    const now = Date.now();
+    let changed = false;
+    for (const [hash, session] of sessionState.sessions) if (session.expiresAt <= now) { sessionState.sessions.delete(hash); changed = true; }
+    return changed;
+  };
+  if (pruneSessions()) await saveSessions(sessionState.file, sessionState.sessions);
   const vapidKeys = await loadPushKeys(configHome);
   webPush.setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
   const pushState = await loadPushSubscriptions(configHome);
@@ -287,7 +296,9 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       }
       const cookie = (req.headers.cookie || '').split(';').map((x) => x.trim())
         .find((x) => x.startsWith(COOKIE_NAME + '='))?.slice(COOKIE_NAME.length + 1);
-      const authenticated = cookie && constantMatch(cookie, sessionSecret);
+      const cookieHash = cookie && /^[A-Za-z0-9_-]{20,256}$/.test(cookie) ? sha(cookie).toString('hex') : null;
+      const authenticated = !!cookieHash && sessionState.sessions.has(cookieHash) && sessionState.sessions.get(cookieHash).expiresAt > Date.now();
+      if (cookieHash && !authenticated && sessionState.sessions.has(cookieHash)) { sessionState.sessions.delete(cookieHash); await saveSessions(sessionState.file, sessionState.sessions); }
       if (route === '/healthz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
       if (route === '/readyz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
       if (route === '/api/auth' && method === 'GET') return json(res, 200, { authenticated: !!authenticated });
@@ -305,13 +316,17 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
           throw bad('Incorrect access password', 401);
         }
         failures.delete(ip);
+        const token = randomBytes(32).toString('base64url');
+        sessionState.sessions.set(sha(token).toString('hex'), { createdAt: Date.now(), expiresAt: Date.now() + sessionMaxAge });
+        await saveSessions(sessionState.file, sessionState.sessions);
         const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
         const sameSite = nativeOrigin ? 'None' : 'Strict';
         return json(res, 200, { authenticated: true }, {
-          'Set-Cookie': `${COOKIE_NAME}=${sessionSecret}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`
+          'Set-Cookie': `${COOKIE_NAME}=${token}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`
         });
       }
       if (route === '/api/logout' && method === 'POST') {
+        if (cookieHash && sessionState.sessions.delete(cookieHash)) await saveSessions(sessionState.file, sessionState.sessions);
         const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
         const sameSite = nativeOrigin ? 'None' : 'Strict';
         return json(res, 200, { authenticated: false }, {
