@@ -16,9 +16,33 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+
+    // Release signing is opt-in. CI supplies these values only from a protected
+    // environment. Local and alpha/debug builds remain usable without secrets.
+    def signingStoreFile = System.getenv('ANDROID_KEYSTORE_FILE')
+    def signingStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+    def signingKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+    def signingKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+    def hasReleaseSigning = [signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword]
+        .every { it != null && !it.trim().isEmpty() && file(it).exists() }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(signingStoreFile)
+                storePassword signingStorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }

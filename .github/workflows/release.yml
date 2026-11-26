@@ -9,8 +9,9 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    name: Create release
+  alpha-release:
+    name: Create alpha/debug release
+    if: contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,16 +43,6 @@ jobs:
           base_version="${tag_version%%-*}"
           package_version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
           test "$base_version" = "$package_version"
-
-      - name: Enforce production signing gate
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF_NAME" != *-* ]]; then
-            echo "Stable releases are blocked: this workflow only builds an unsigned debug APK." >&2
-            echo "Add and review a protected production signing build before publishing a stable tag." >&2
-            echo "Use a hyphenated alpha/beta tag for unsigned debug validation, for example v0.1.8-alpha.1." >&2
-            exit 1
-          fi
 
       - name: Prepare Android project
         run: |
@@ -104,3 +95,112 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
           fail_on_unmatched_files: true
+
+  android-production:
+    name: Build protected Android production artifacts
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    environment: production-signing
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: npm ci
+      - name: Confirm tag version
+        run: |
+          test "${GITHUB_REF_NAME#v}" = "$(node -p \"JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version\")"
+      - name: Prepare Android project
+        run: |
+          npm run native:version
+          npx cap sync android
+          chmod +x android/gradlew
+      - name: Decode Android keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          test -s "$RUNNER_TEMP/release.keystore"
+      - name: Build signed AAB and APK
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./android/gradlew -p android bundleRelease assembleRelease --no-daemon
+      - name: Verify signed APK and AAB
+        run: |
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          aab="android/app/build/outputs/bundle/release/app-release.aab"
+          test -s "$apk" && test -s "$aab"
+          sdkmanager_path="${ANDROID_HOME}/build-tools/$(ls -1 "${ANDROID_HOME}/build-tools" | sort -V | tail -1)/apksigner"
+          "$sdkmanager_path" verify --verbose "$apk"
+      - name: Upload Android production artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-production-${{ github.ref_name }}
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  ios-production:
+    name: Archive and optionally upload iOS production build
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: macos-latest
+    environment: ios-production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies and sync iOS
+        run: |
+          npm ci
+          npm run native:version
+          npx cap sync ios
+      - name: Check iOS signing configuration
+        id: ios-signing
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: |
+          if [[ -z "$IOS_CERTIFICATE_BASE64" || -z "$IOS_PROVISIONING_PROFILE_BASE64" || -z "$IOS_KEYCHAIN_PASSWORD" ]]; then
+            echo "iOS production secrets are not configured; archive/TestFlight upload skipped."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Archive iOS app
+        if: steps.ios-signing.outputs.configured == 'true'
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          echo "$IOS_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -archivePath "$RUNNER_TEMP/App.xcarchive" archive
+      - name: Upload to TestFlight when configured
+        if: steps.ios-signing.outputs.configured == 'true' && env.APP_STORE_CONNECT_API_KEY_BASE64 != ''
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+        run: echo "TestFlight upload scaffolding is ready; configure API key handling before enabling delivery."
+      - name: Upload iOS archive
+        if: steps.ios-signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-production-${{ github.ref_name }}
+          path: ${{ runner.temp }}/App.xcarchive
+          if-no-files-found: error

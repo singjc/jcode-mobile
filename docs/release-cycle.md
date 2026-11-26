@@ -41,10 +41,9 @@ There is no published release until a version tag is pushed.
 1. Installs the declared Node.js and npm dependencies.
 2. Runs the normal project checks.
 3. Confirms that the base tag version matches `package.json`.
-4. Blocks stable tags because the current workflow only builds an unsigned debug APK.
-5. Builds an installable **unsigned Android debug APK** for private device testing. This is not a production release.
-6. Creates a distributable npm package archive, CycloneDX SBOM, SHA-256 checksum file, and release metadata.
-7. Verifies every generated artifact with `sha256sum --check` before publishing the GitHub Release.
+4. Builds an installable **unsigned Android debug APK** for private device testing when the tag is alpha/beta. This behavior remains unchanged.
+5. Creates a distributable npm package archive, CycloneDX SBOM, SHA-256 checksum file, and release metadata.
+6. Verifies every generated artifact with `sha256sum --check` before publishing the GitHub Release.
 
 Alpha builds use the current package version with an alpha suffix. For example, after the matching commit is on `main` and CI is green:
 
@@ -57,7 +56,27 @@ The tag starts the release job and publishes a GitHub pre-release with the Andro
 
 ## Production release gate
 
-The current workflow does not create a production-signed Android APK. A stable tag such as `v0.1.8` fails before building, by design. Before allowing stable tags, maintainers must add and review a protected signing build that uses secrets or an external signing service, verifies the APK with `apksigner`, tests installation and upgrades from the previous production version, and publishes only the signed artifact. Until those controls exist, use only hyphenated alpha or beta tags.
+Stable tags use separate protected `production-signing` and `ios-production` GitHub Environments. The Android job requires the signing secrets below, builds both an AAB and APK, and verifies the APK with `apksigner`. The iOS job safely skips archive and TestFlight work when its secrets are absent. Configure environment reviewers and secrets before using stable tags.
+
+## Required protected secrets
+
+Create these as **environment secrets**, not repository secrets:
+
+### `production-signing`
+
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded production `.jks` or `.keystore` file.
+- `ANDROID_KEYSTORE_PASSWORD`: keystore password.
+- `ANDROID_KEY_ALIAS`: signing key alias.
+- `ANDROID_KEY_PASSWORD`: signing key password.
+
+### `ios-production`
+
+- `IOS_CERTIFICATE_BASE64`: base64-encoded distribution certificate (`.p12`).
+- `IOS_PROVISIONING_PROFILE_BASE64`: base64-encoded App Store provisioning profile.
+- `IOS_KEYCHAIN_PASSWORD`: temporary keychain password used by the eventual import step.
+- `APP_STORE_CONNECT_API_KEY_BASE64`: optional base64-encoded App Store Connect API key for TestFlight delivery scaffolding.
+
+No credentials are committed to this repository. The Android Gradle configuration only applies release signing when all Android values are present and the keystore file exists. Debug and alpha builds do not require any of these secrets.
 
 For local validation of an alpha artifact:
 
