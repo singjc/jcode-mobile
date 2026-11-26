@@ -206,15 +206,8 @@ test('provides opt-in push configuration and subscription lifecycle', async () =
     const finalConfig = await fetch(`${app.base}/api/push/config?endpoint=${encodeURIComponent(subscription.endpoint)}`, { headers: { Cookie: cookie } });
     assert.equal((await finalConfig.json()).subscribed, false);
 
-    const nativeToken = 'android-token-1234567890';
-    const native = await app.post('/api/push/register', { platform: 'android', token: nativeToken, preferences: { review: true, done: false } }, cookie);
-    assert.equal(native.status, 200);
-    assert.deepEqual((await native.json()).preferences, { review: true, done: false });
-    const nativeStatus = await fetch(app.base + '/api/push/native-status', { headers: { Cookie: cookie } });
-    assert.deepEqual(await nativeStatus.json(), { available: true, configured: { android: false, ios: false }, registered: 1 });
-    const nativeUnregistered = await app.post('/api/push/unregister', { platform: 'android', token: nativeToken }, cookie);
-    assert.equal(nativeUnregistered.status, 200);
-    assert.deepEqual(await (await fetch(app.base + '/api/push/native-status', { headers: { Cookie: cookie } })).json(), { available: false, configured: { android: false, ios: false }, registered: 0 });
+    const nativeRoute = await fetch(app.base + '/api/push/native-status', { headers: { Cookie: cookie } });
+    assert.equal(nativeRoute.status, 404);
   } finally { await app.close(); }
 });
 

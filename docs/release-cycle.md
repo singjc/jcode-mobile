@@ -56,7 +56,7 @@ The tag starts the release job and publishes a GitHub pre-release with the Andro
 
 ## Production release gate
 
-Stable tags use separate protected `production-signing` and `ios-production` GitHub Environments. The Android job requires the signing secrets below, builds both an AAB and APK, and verifies the APK with `apksigner`. The iOS job safely skips archive and TestFlight work when its secrets are absent. Configure environment reviewers and secrets before using stable tags.
+Stable tags use separate protected `production-signing` and `ios-production` GitHub Environments. The Android job requires the signing secrets below, builds both an AAB and APK, and verifies the APK with `apksigner`. The iOS job requires its signing assets, imports them into an ephemeral keychain, archives the app, and uploads to TestFlight when the App Store Connect credentials are configured. A stable tag must not be used until both environments are configured and approved.
 
 ## Required protected secrets
 
@@ -72,9 +72,13 @@ Create these as **environment secrets**, not repository secrets:
 ### `ios-production`
 
 - `IOS_CERTIFICATE_BASE64`: base64-encoded distribution certificate (`.p12`).
+- `IOS_CERTIFICATE_PASSWORD`: password for the distribution certificate.
 - `IOS_PROVISIONING_PROFILE_BASE64`: base64-encoded App Store provisioning profile.
 - `IOS_KEYCHAIN_PASSWORD`: temporary keychain password used by the eventual import step.
-- `APP_STORE_CONNECT_API_KEY_BASE64`: optional base64-encoded App Store Connect API key for TestFlight delivery scaffolding.
+- `IOS_TEAM_ID`: Apple Developer Team ID.
+- `APP_STORE_CONNECT_API_KEY_BASE64`: base64-encoded App Store Connect API key (`.p8`).
+- `APP_STORE_CONNECT_API_KEY_ID`: App Store Connect API key ID.
+- `APP_STORE_CONNECT_ISSUER_ID`: App Store Connect issuer ID.
 
 No credentials are committed to this repository. The Android Gradle configuration only applies release signing when all Android values are present and the keystore file exists. Debug and alpha builds do not require any of these secrets.
 

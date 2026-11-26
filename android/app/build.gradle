@@ -23,8 +23,8 @@ android {
     def signingStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
     def signingKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
     def signingKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
-    def hasReleaseSigning = [signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword]
-        .every { it != null && !it.trim().isEmpty() && file(it).exists() }
+    def hasReleaseSigning = signingStoreFile != null && !signingStoreFile.trim().isEmpty() && file(signingStoreFile).exists() &&
+        [signingStorePassword, signingKeyAlias, signingKeyPassword].every { it != null && !it.trim().isEmpty() }
 
     signingConfigs {
         release {

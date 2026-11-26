@@ -165,6 +165,6 @@ The checksum proves that a file matches the published release. It does not prove
 - [Physical device release checklist](docs/device-release-checklist.md)
 - [Security review](docs/security-review.md)
 - [Staged rollout plan](docs/staged-rollout.md)
-- [Native push notifications](docs/NATIVE_PUSH.md) (legacy design notes)
+- Browser Web Push is supported through the private HTTPS workstation address. Native push delivery is intentionally not part of the supported app.
 - [Changelog](CHANGELOG.md)
 - [Release cycle](docs/release-cycle.md)
