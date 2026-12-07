@@ -3,9 +3,19 @@ import { promisify } from 'node:util';
 
 const execFile = promisify(execFileCallback);
 
+// Live activity is observed with one attachment per watched session. Attaching
+// resumes the session in the JCode daemon and marks it active, so watching every
+// listed session (the SDK's globalEvents) re-opened hundreds of finished swarm
+// workers at once and pushed real sessions down the JCode session list. Only
+// sessions that are already live are watched, the set is capped, new
+// attachments are staggered, and failed ones back off before retrying.
+const DEFAULT_MAX_WATCHED = 12;
+const MAX_NEW_WATCHERS_PER_LIST = 4;
+const WATCH_RETRY_MS = 60_000;
+
 /** Attach to the interactive daemon, never launch an isolated JCode instance. */
 export class JcodeAdapter {
-  constructor({ connect } = {}) {
+  constructor({ connect, maxWatched } = {}) {
     this.canUseUsageCommand = !connect;
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
@@ -21,8 +31,11 @@ export class JcodeAdapter {
     this.accountEmailsLoaded = false;
     this.background = new Map();
     this.activityDetails = new Map();
-    this.globalWatcher = null;
-    this.globalUnsupported = false;
+    this.activityWatchers = new Map();
+    this.watchFailures = new Map();
+    const envMax = Number.parseInt(process.env.JCODE_MOBILE_MAX_WATCHED ?? '', 10);
+    this.maxWatched = Number.isInteger(maxWatched) && maxWatched >= 0 ? maxWatched
+      : Number.isInteger(envMax) && envMax >= 0 ? envMax : DEFAULT_MAX_WATCHED;
     this.presenceBaseline = new Map();
     this.eventListeners = new Set();
   }
@@ -72,9 +85,9 @@ export class JcodeAdapter {
         }
       }
     }
-    await this.ensureGlobalWatcher();
+    this.reconcileActivityWatchers(sessions);
     return sessions.map((s) => {
-      const normalized = presenceSupported && this.globalWatcher && this.presenceBaseline.has(s.session_id)
+      const normalized = presenceSupported && this.activityWatchers.has(s.session_id) && this.presenceBaseline.has(s.session_id)
         ? { ...s, user_connected: this.presenceBaseline.get(s.session_id) }
         : s;
       const observation = this.observed.get(normalized.session_id);
@@ -102,33 +115,76 @@ export class JcodeAdapter {
       };
     });
   }
-  async ensureGlobalWatcher() {
-    if (this.globalWatcher || this.globalUnsupported) return;
-    let client;
-    try { client = await this.getClient(); }
-    catch { return; }
-    if (typeof client.globalEvents !== 'function') {
-      this.globalUnsupported = true;
-      return;
+  /** Sessions worth a live attachment: a desktop user is on them or they are working. */
+  watchCandidates(sessions) {
+    const now = Date.now();
+    const picked = [];
+    for (const session of sessions) {
+      const id = session?.session_id;
+      if (typeof id !== 'string' || !id || session.archived) continue;
+      const failedAt = this.watchFailures.get(id);
+      if (failedAt && now - failedAt < WATCH_RETRY_MS) continue;
+      const connected = this.presenceBaseline.has(id) ? this.presenceBaseline.get(id) : session.user_connected === true;
+      const activity = this.persistedActivity(session);
+      if (connected || activity === 'running' || activity === 'background') picked.push(id);
+      if (picked.length >= this.maxWatched) break;
     }
-    let stream;
-    try {
-      stream = client.globalEvents({ discoveryIntervalMs: 1_000, maxBufferedEvents: 2_000 });
-    } catch {
-      this.globalUnsupported = true;
-      return;
+    return picked;
+  }
+  reconcileActivityWatchers(sessions) {
+    const wanted = new Set(this.watchCandidates(sessions));
+    for (const [id, state] of this.activityWatchers) {
+      if (!wanted.has(id)) void this.stopActivityWatcher(id, state);
     }
-    const watcher = { stream, task: null };
-    this.globalWatcher = watcher;
-    watcher.task = (async () => {
+    let started = 0;
+    for (const id of wanted) {
+      if (this.activityWatchers.has(id)) continue;
+      if (started >= MAX_NEW_WATCHERS_PER_LIST) break;
+      this.startActivityWatcher(id);
+      started++;
+    }
+  }
+  startActivityWatcher(id) {
+    const state = { alive: true, client: null, stream: null, attached: false, stopping: null, task: null };
+    this.activityWatchers.set(id, state);
+    state.task = (async () => {
+      let failed = false;
       try {
-        for await (const event of stream) this.observe(event, 'global');
+        state.client = await this.connectFn();
+        if (!state.alive) return;
+        if (typeof state.client.events !== 'function' || typeof state.client.attachSession !== 'function') {
+          failed = true;
+          return;
+        }
+        state.stream = state.client.events(id);
+        await state.client.attachSession(id);
+        state.attached = true;
+        for await (const event of state.stream) {
+          if (!state.alive) break;
+          this.observe(event, 'watch');
+        }
+        failed = state.alive;
       } catch {
-        // Discovery remains usable when this optional activity stream is unavailable.
+        failed = state.alive;
       } finally {
-        if (this.globalWatcher === watcher) this.globalWatcher = null;
+        if (failed) this.watchFailures.set(id, Date.now());
+        await this.stopActivityWatcher(id, state);
       }
     })();
+    return state;
+  }
+  async stopActivityWatcher(id, state) {
+    if (state.stopping) return state.stopping;
+    state.alive = false;
+    state.stopping = (async () => {
+      await state.stream?.return?.().catch?.(() => {});
+      if (state.attached && typeof state.client?.detachSession === 'function') {
+        await state.client.detachSession(id).catch(() => {});
+      }
+      await state.client?.close?.()?.catch?.(() => {});
+      if (this.activityWatchers.get(id) === state) this.activityWatchers.delete(id);
+    })();
+    return state.stopping;
   }
   async runtime(id) {
     return this.withAttachedClient(id, async (client) => {
@@ -275,10 +331,10 @@ export class JcodeAdapter {
       return;
     }
     if (event.ev === 'token_usage') {
-      // A selected session can be visible through both the global observer and
-      // its per-session stream. Prefer the global stream when available so one
-      // token event is not counted twice.
-      if (source === 'session' && this.globalWatcher) return;
+      // A selected session can be visible through both an activity watcher and
+      // its per-session stream. Prefer the activity watcher when one exists so
+      // one token event is not counted twice.
+      if (source === 'session' && this.activityWatchers.has(event.session_id)) return;
       const previous = this.usage.get(event.session_id) || { input: 0, output: 0, cache_read_input: 0, cache_creation_input: 0, turns: 0 };
       for (const field of ['input', 'output', 'cache_read_input', 'cache_creation_input']) {
         if (Number.isFinite(event[field])) previous[field] += event[field];
@@ -480,12 +536,8 @@ export class JcodeAdapter {
     return state.stopping;
   }
   async close() {
-    if (this.globalWatcher) {
-      const watcher = this.globalWatcher;
-      this.globalWatcher = null;
-      await watcher.stream.return?.();
-      await watcher.task?.catch(() => {});
-    }
+    await Promise.all([...this.activityWatchers].map(([id, state]) => this.stopActivityWatcher(id, state)));
+    this.watchFailures.clear();
     await Promise.all([...this.watching].map(([id, state]) => this.stopWatcher(id, state)));
     await this.client?.close?.();
     this.client = null;

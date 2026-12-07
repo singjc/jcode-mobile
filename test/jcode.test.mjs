@@ -96,7 +96,7 @@ test('reports runtime model metadata and counts observed token usage once', asyn
     close: async () => calls.push(['close'])
   };
   const adapter = new JcodeAdapter({ connect: async () => client });
-  adapter.globalWatcher = { stream: null };
+  adapter.activityWatchers.set('s-1', { stream: null });
   adapter.observe({ ev: 'token_usage', session_id: 's-1', input: 100, output: 20, cache_read_input: 5 }, 'global');
   adapter.observe({ ev: 'token_usage', session_id: 's-1', input: 100, output: 20, cache_read_input: 5 }, 'session');
   const runtime = await adapter.runtime('s-1');
@@ -244,34 +244,116 @@ test('uses persisted swarm activity when discovery emits attachment status', asy
   assert.equal(listed.find((s) => s.session_id === 'swarm-ready').live_status, 'idle');
 });
 
-test('observes activity for sessions that are not open in the mobile UI', async () => {
+function fakeDaemon(sessions) {
+  const attached = [];
+  const detached = [];
+  const streams = new Map();
+  const makeStream = (id) => {
+    let push;
+    let stopped = false;
+    const queue = [];
+    const stream = {
+      emit(value) { if (push) { const p = push; push = null; p({ done: false, value }); } else queue.push(value); },
+      fail(error) { stream.error = error; push?.(Promise.reject(error)); },
+      next() {
+        if (stream.error) return Promise.reject(stream.error);
+        if (queue.length) return Promise.resolve({ done: false, value: queue.shift() });
+        return stopped ? Promise.resolve({ done: true }) : new Promise((resolve) => { push = resolve; });
+      },
+      return() { stopped = true; push?.({ done: true }); return Promise.resolve({ done: true }); },
+      [Symbol.asyncIterator]() { return this; }
+    };
+    streams.set(id, stream);
+    return stream;
+  };
+  const connect = async () => ({
+    listSessions: async () => sessions.map((session) => ({ ...session, user_connected: attached.includes(session.session_id) || session.user_connected })),
+    events: (id) => makeStream(id),
+    // What the SDK's globalEvents does: attach every listed session. The adapter must not use it.
+    globalEvents: () => { for (const s of sessions) attached.push(s.session_id); return makeStream('*'); },
+    attachSession: async (id) => { attached.push(id); },
+    detachSession: async (id) => { detached.push(id); attached.splice(attached.indexOf(id), 1); },
+    close: async () => {}
+  });
+  return { attached, detached, streams, connect };
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('observes activity for live sessions that are not open in the mobile UI', async () => {
   const sessions = [
     { session_id: 'desktop-1', status: 'idle', user_connected: true },
+    { session_id: 'worker-1', status: 'running', user_connected: false },
     { session_id: 'saved-1', status: 'idle', user_connected: false }
   ];
-  let push;
-  let stopped = false;
-  let globalAttached = false;
-  const stream = {
-    next() { return stopped ? Promise.resolve({ done: true }) : new Promise((resolve) => { push = resolve; }); },
-    return() { stopped = true; push?.({ done: true }); return Promise.resolve({ done: true }); },
-    [Symbol.asyncIterator]() { return this; }
-  };
-  let globalCalls = 0;
-  const adapter = new JcodeAdapter({ connect: async () => ({
-    listSessions: async () => sessions.map((session) => ({ ...session, user_connected: globalAttached ? true : session.user_connected })),
-    globalEvents: () => { globalCalls++; globalAttached = true; return stream; }
-  }) });
+  const daemon = fakeDaemon(sessions);
+  const adapter = new JcodeAdapter({ connect: daemon.connect });
 
   await adapter.listWithActivity();
-  assert.equal(globalCalls, 1);
-  await new Promise((resolve) => setImmediate(resolve));
-  push({ done: false, value: { ev: 'session_status', session_id: 'saved-1', status: 'running' } });
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick(); await tick();
+  assert.deepEqual([...daemon.attached].sort(), ['desktop-1', 'worker-1']);
+  daemon.streams.get('worker-1').emit({ ev: 'session_status', session_id: 'worker-1', status: 'running' });
+  await tick();
   const discovered = await adapter.listWithActivity();
-  assert.equal(discovered.find((s) => s.session_id === 'saved-1').live_status, 'running');
-  assert.equal(discovered.find((s) => s.session_id === 'saved-1').user_connected, false);
+  assert.equal(discovered.find((s) => s.session_id === 'worker-1').live_status, 'running');
+  assert.equal(discovered.find((s) => s.session_id === 'worker-1').user_connected, false, 'our own attachment is not a desktop user');
   assert.equal(discovered.find((s) => s.session_id === 'desktop-1').user_connected, true);
+  await adapter.close();
+  assert.deepEqual(daemon.attached, []);
+});
+
+test('never attaches idle, closed or archived sessions (no bulk resume of old workers)', async () => {
+  const sessions = [];
+  for (let i = 0; i < 600; i++) sessions.push({ session_id: `worker-${i}`, status: i % 2 ? 'closed' : 'idle', swarm_status: 'completed', user_connected: false });
+  sessions.push({ session_id: 'archived-live', status: 'running', archived: true, user_connected: false });
+  const daemon = fakeDaemon(sessions);
+  const adapter = new JcodeAdapter({ connect: daemon.connect });
+  await adapter.listWithActivity();
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.equal(daemon.attached.length, 0);
+  await adapter.close();
+});
+
+test('caps live watchers and staggers new attachments', async () => {
+  const sessions = [];
+  for (let i = 0; i < 40; i++) sessions.push({ session_id: `live-${i}`, status: 'running', user_connected: false });
+  const daemon = fakeDaemon(sessions);
+  const adapter = new JcodeAdapter({ connect: daemon.connect, maxWatched: 6 });
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.equal(daemon.attached.length, 4, 'at most 4 new attachments per listing');
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.equal(daemon.attached.length, 6, 'never more than maxWatched');
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.equal(daemon.attached.length, 6);
+  await adapter.close();
+});
+
+test('detaches sessions that stop being live and backs off after a dropped stream', async () => {
+  const sessions = [
+    { session_id: 'a', status: 'running', user_connected: false },
+    { session_id: 'b', status: 'running', user_connected: false }
+  ];
+  const daemon = fakeDaemon(sessions);
+  const adapter = new JcodeAdapter({ connect: daemon.connect });
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.deepEqual([...daemon.attached].sort(), ['a', 'b']);
+
+  sessions[0].status = 'idle';
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.deepEqual(daemon.attached, ['b']);
+  assert.ok(daemon.detached.includes('a'));
+
+  daemon.streams.get('b').fail(new Error('daemon went away'));
+  await tick(); await tick(); await tick();
+  assert.deepEqual(daemon.attached, []);
+  await adapter.listWithActivity();
+  await tick(); await tick();
+  assert.deepEqual(daemon.attached, [], 'a dropped watcher is not reattached immediately');
   await adapter.close();
 });
 
