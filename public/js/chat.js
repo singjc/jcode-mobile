@@ -164,8 +164,9 @@ function activityBlock(steps, key, { live = false, label } = {}) {
   details._steps = steps;
   const summary = el('summary');
   summary.append(el('span', 'chevron', '›'));
-  if (live) summary.append(el('span', 'spinner', ''));
-  summary.append(el('span', 'activity-label', label || `Worked · ${summarizeSteps(steps)}`));
+  const running = live || steps.some((step) => step.running);
+  if (running) summary.append(el('span', 'spinner', ''));
+  summary.append(el('span', 'activity-label', label || `${running ? 'Working' : 'Worked'} · ${summarizeSteps(steps)}`));
   const latest = steps.at(-1);
   if (latest) summary.append(el('span', 'activity-latest', stepTitle(latest)));
   details.append(summary);
@@ -302,6 +303,7 @@ function updateTool(event) {
 }
 
 function handleEvent(event) {
+  if (!['session_status', 'model_info', 'models', 'runtime_info', 'connection_phase', 'side_panel_state', 'applet_state', 'mcp_ready'].includes(event.ev)) chat.lastEventAt = Date.now();
   switch (event.ev) {
     case 'message_accepted': ensureLive(); setActivity('thinking'); break;
     case 'reasoning_delta': {
@@ -379,6 +381,7 @@ function connectStream() {
     stopPolling();
     if (['reconnecting', 'offline'].includes(chat.activity)) setActivity('idle');
     if (wasDown) void loadTail();
+    startPolling();
   });
   source.addEventListener('message', (message) => {
     if (!current()) return;
@@ -404,28 +407,34 @@ function scheduleReconnect() {
   chat.retryTimer = setTimeout(() => { if (chat.id === id && !document.hidden) connectStream(); }, chat.retryDelay);
 }
 
+// Refresh the transcript while the stream is down, or while a turn runs: a turn
+// owned by a terminal streams only tool events, its text arrives via history.
 function startPolling() {
   if (chat.pollTimer) return;
-  chat.pollTimer = setInterval(() => { if (!document.hidden && chat.id) void loadTail(); }, 10_000);
+  chat.pollTimer = setInterval(() => {
+    if (document.hidden || !chat.id) return;
+    if (chat.streamState === 'open' && !isBusy() && chat.activity !== 'background') return;
+    void loadTail({ polled: true });
+  }, 12_000);
 }
 function stopPolling() { clearInterval(chat.pollTimer); chat.pollTimer = null; }
 
 // ---------- data ----------
 
 /** Reload the newest page. Concurrent calls coalesce; `force` guarantees a fresh fetch after any in-flight one. */
-export function loadTail({ force = false } = {}) {
+export function loadTail({ force = false, polled = false } = {}) {
   if (chat.loadPromise) {
     if (force) chat.reloadQueued = true;
     return chat.loadPromise;
   }
-  chat.loadPromise = fetchTail().finally(() => {
+  chat.loadPromise = fetchTail({ polled }).finally(() => {
     chat.loadPromise = null;
     if (chat.reloadQueued) { chat.reloadQueued = false; return loadTail(); }
   });
   return chat.loadPromise;
 }
 
-async function fetchTail() {
+async function fetchTail({ polled = false } = {}) {
   const id = chat.id;
   if (!id) return;
   try {
@@ -448,6 +457,12 @@ async function fetchTail() {
     chat.hasMore = keep ? chat.hasMore : page.has_more;
     chat.mode = page.mode || 'full';
     chat.imagesOmitted = page.images_omitted || 0;
+    // Persisted history caught up with the live block; let new events rebuild it.
+    if (polled && changed && chat.live && !chat.live.answer) chat.live = null;
+    const last = page.messages.at(-1);
+    if (polled && last?.running && !isBusy()) setActivity('tool', last.tool?.name ? `Running ${last.tool.name}` : '');
+    // No turn events for a while and the transcript ends with a reply: the turn is over.
+    else if (polled && isBusy() && chat.activity !== 'review' && last?.role === 'assistant' && Date.now() - (chat.lastEventAt || 0) > 30_000) setActivity('idle');
     if (changed || !$('transcript').querySelector('.msg, .activity, .empty-state:not(.loading-state)')) renderTranscript({ preserve: 'auto' });
   } catch (error) {
     if (chat.id === id && !chat.messages.length) {

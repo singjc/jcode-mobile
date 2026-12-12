@@ -48,6 +48,7 @@ export function compactMessage(message) {
     role,
     content: truncate(message?.content, role === 'tool' ? MAX_TOOL_TEXT : MAX_TEXT),
     ...(tool ? { tool } : {}),
+    ...(message?.running === true ? { running: true } : {}),
     ...(message?.response_stats ? { final: true } : {})
   };
 }
@@ -67,13 +68,18 @@ export function pageFromFull(history, { limit = DEFAULT_PAGE, before = 0 } = {})
   return { messages: all.slice(start, end).map(compactMessage), ...budgetImages(safe), has_more: start > 0, total: all.length };
 }
 
-/** Window over `peek_session(limit + before)`, which returns the newest messages. */
-export function pageFromPeek(peeked, { limit = DEFAULT_PAGE, before = 0 } = {}) {
-  const all = Array.isArray(peeked) ? peeked : [];
+/**
+ * Window over `peek_session(limit + before)` (newest snapshot messages) plus
+ * `tail`, messages appended to the journal after that snapshot.
+ */
+export function pageFromPeek(peeked, { limit = DEFAULT_PAGE, before = 0 } = {}, tail = []) {
+  const snapshot = Array.isArray(peeked) ? peeked : [];
+  const all = [...snapshot, ...(Array.isArray(tail) ? tail : [])];
   const end = Math.max(0, all.length - before);
+  const start = Math.max(0, end - limit);
   return {
-    messages: all.slice(Math.max(0, end - limit), end).map(compactMessage),
+    messages: all.slice(start, end).map(compactMessage),
     images: [],
-    has_more: all.length >= limit + before && limit + before < MAX_DEPTH
+    has_more: start > 0 || (snapshot.length >= limit + before && limit + before < MAX_DEPTH)
   };
 }

@@ -1,6 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { MAX_DEPTH, pageFromFull, pageFromPeek } from './history.mjs';
+import { readJournal } from './journal.mjs';
 
 const execFile = promisify(execFileCallback);
 
@@ -28,7 +29,8 @@ const unsupported = () => Object.assign(new Error('This JCode bridge does not su
 
 /** Attach to the interactive daemon, never launch an isolated JCode instance. */
 export class JcodeAdapter {
-  constructor({ connect, maxWatched } = {}) {
+  constructor({ connect, maxWatched, sessionsDir } = {}) {
+    this.sessionsDir = sessionsDir;
     this.canUseUsageCommand = !connect;
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
@@ -115,7 +117,7 @@ export class JcodeAdapter {
       }
     }
     this.reconcileActivityWatchers(sessions);
-    return sessions.map((s) => {
+    const withActivity = sessions.map((s) => {
       const normalized = presenceSupported && this.activityWatchers.has(s.session_id) && this.presenceBaseline.has(s.session_id)
         ? { ...s, user_connected: this.presenceBaseline.get(s.session_id) }
         : s;
@@ -143,6 +145,14 @@ export class JcodeAdapter {
         activity_detail: this.activityDetail(normalized, liveStatus)
       };
     });
+    // The bridge's persisted status says "idle" for turns owned by a terminal
+    // client. For sessions open in a terminal, the journal shows a turn in progress.
+    await Promise.all(withActivity.map(async (session, index) => {
+      if (!session.user_connected || /running|background|approval/.test(String(session.live_status))) return;
+      const journal = await this.readJournal(session.session_id).catch(() => null);
+      if (journal?.working) withActivity[index] = { ...session, live_status: 'running', activity_state: 'running', activity_source: 'journal', activity_detail: journal.detail };
+    }));
+    return withActivity;
   }
   /** Sessions worth a live attachment: a desktop user is on them or they are working. */
   watchCandidates(sessions) {
@@ -466,6 +476,7 @@ export class JcodeAdapter {
     });
   }
   history(id, limit = 120) { return this.call('peekSession', id, limit); }
+  readJournal(id) { return readJournal(id, this.sessionsDir ? { dir: this.sessionsDir } : undefined); }
   /**
    * One page of transcript, newest last. Small transcripts use the full
    * history (tools, images, turn boundaries); large ones use peek so opening
@@ -482,8 +493,12 @@ export class JcodeAdapter {
         if (!this.cannotShareLiveSession(error)) throw error;
       }
     }
-    const peeked = await this.history(id, Math.min(limit + before, MAX_DEPTH));
-    return { ...pageFromPeek(peeked, { limit, before }), mode: 'condensed' };
+    // peek reads only the last snapshot; the journal holds everything since.
+    const [peeked, journal] = await Promise.all([
+      this.history(id, Math.min(limit + before, MAX_DEPTH)),
+      this.readJournal(id).catch(() => null)
+    ]);
+    return { ...pageFromPeek(peeked, { limit, before }, journal?.messages), mode: 'condensed' };
   }
   async fullHistory(id, cacheKey, { reuse = true } = {}) {
     const cached = this.historyCache.get(id);

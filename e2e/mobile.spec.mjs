@@ -96,6 +96,12 @@ test('attachments and in-site back navigation work on touch layouts', async ({ p
   await openSession(page);
   await page.locator('#file-upload').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('mobile test') });
   await expect(page.locator('#attachment-list')).toContainText('notes.txt');
+  await page.locator('#file-upload').setInputFiles({ name: `Screenshot_2026-12-12-02-06-07-71_${'9d48929881e2a40cef9ed38139a5cbca'.repeat(2)}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from('x') });
+  const viewport = page.viewportSize();
+  const composer = await page.locator('#composer').boundingBox();
+  expect(composer.x + composer.width).toBeLessThanOrEqual(viewport.width);
+  const send = await page.locator('#send').boundingBox();
+  expect(send.x + send.width).toBeLessThanOrEqual(viewport.width);
   await page.locator('#back').click();
   await expect(page.locator('#session-list')).toBeVisible();
   await expect(page.locator('#app')).not.toHaveClass(/in-chat/);

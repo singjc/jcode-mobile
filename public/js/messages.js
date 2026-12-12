@@ -53,7 +53,7 @@ export function classifyMessage(message) {
   if (role === 'tool' || role === 'tool_result' || role === 'tool_output') {
     const name = message?.tool?.name || 'tool';
     const detail = message?.tool?.detail || firstLine(content, 100);
-    return { kind: 'tool', title: detail ? `${name} · ${detail}` : name, name, content };
+    return { kind: 'tool', title: detail ? `${name} · ${detail}` : name, name, content, ...(message?.running ? { running: true } : {}) };
   }
   if (role === 'background_task') return { kind: 'notice', title: firstLine(content), content, startsTurn: true };
   if (role === 'system') return { kind: 'notice', title: firstLine(content), content };
