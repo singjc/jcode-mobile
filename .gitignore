@@ -6,3 +6,11 @@ node_modules/
 playwright-report/
 test-results/
 .DS_Store
+
+# Signing material must never be committed
+*.keystore
+*.jks
+*.p12
+*.pfx
+keystore.properties
+credentials.txt
