@@ -71,7 +71,7 @@ jobs:
             adb exec-out screencap -p > android-emulator.png
       - name: Upload Android screenshot
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: android-emulator-screenshot
           path: android-emulator.png
@@ -131,7 +131,7 @@ jobs:
           xcrun simctl io "$IOS_SIMULATOR_ID" screenshot ios-simulator.png
       - name: Upload iOS screenshot
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ios-simulator-screenshot
           path: ios-simulator.png

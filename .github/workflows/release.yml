@@ -153,7 +153,7 @@ jobs:
           sdkmanager_path="${ANDROID_HOME}/build-tools/$(ls -1 "${ANDROID_HOME}/build-tools" | sort -V | tail -1)/apksigner"
           "$sdkmanager_path" verify --verbose "$apk"
       - name: Upload Android production artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: android-production-${{ github.ref_name }}
           path: |
@@ -287,7 +287,7 @@ jobs:
         run: security delete-keychain "${{ steps.ios-assets.outputs.keychain }}" || true
       - name: Upload iOS archive
         if: steps.ios-signing.outputs.configured == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ios-production-${{ github.ref_name }}
           path: ${{ runner.temp }}/App.xcarchive
