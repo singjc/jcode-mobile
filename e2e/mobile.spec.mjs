@@ -6,7 +6,7 @@ async function unlock(page) {
   await page.goto('/');
   await expect(page.locator('#login')).toBeVisible();
   await page.locator('#password').fill(password);
-  await page.getByRole('button', { name: /Unlock dashboard/ }).click();
+  await page.getByRole('button', { name: 'Unlock' }).click();
   await expect(page.locator('#session-list')).toBeVisible();
 }
 
@@ -27,27 +27,67 @@ test('login persists and the mobile session renders Markdown tables', async ({ p
   await expect(page.locator('.markdown-table-wrap')).toBeVisible();
 });
 
-test('Usage and Model controls stay compact and open as modal dialogs', async ({ page }) => {
+test('thoughts and tool steps collapse into one expandable activity block', async ({ page }) => {
   await unlock(page);
   await openSession(page);
-  await expect(page.locator('#usage-trigger')).toBeVisible();
-  await expect(page.locator('#model-trigger')).toBeVisible();
-  await expect(page.locator('#usage-panel')).toBeHidden();
+  const activity = page.locator('details.activity');
+  await expect(activity).toHaveCount(1);
+  await expect(activity).not.toHaveAttribute('open', '');
+  await expect(activity.locator('summary')).toContainText('1 tool');
+  await expect(page.locator('.step-output')).toHaveCount(0);
+  await activity.locator('summary').click();
+  await expect(activity.locator('.step-thought')).toContainText('Checking the test results');
+  await activity.locator('details.step-tool summary').click();
+  await expect(page.locator('.step-output')).toContainText('all 44 tests passed');
+  // The final answer stays outside the collapsed block.
+  await expect(page.locator('.msg-answer')).toContainText('Results');
+});
+
+test('model controls and usage open as a dialog', async ({ page }) => {
+  await unlock(page);
+  await openSession(page);
+  await expect(page.locator('#model-summary')).toHaveText('gpt-e2e');
   await expect(page.locator('#model-controls')).toBeHidden();
-
-  await page.locator('#usage-trigger').click();
-  await expect(page.locator('#usage-panel')).toBeVisible();
-  await expect(page.locator('#usage-panel')).toContainText('gpt-e2e');
-  await page.locator('#usage-close').click();
-  await expect(page.locator('#usage-panel')).toBeHidden();
-
   await page.locator('#model-trigger').click();
   await expect(page.locator('#model-controls')).toBeVisible();
+  await expect(page.locator('#usage-model')).toContainText('gpt-e2e');
   await page.locator('#model-filter').fill('Claude');
   await expect(page.locator('#model-select option[value="anthropic/claude-e2e"]')).toHaveCount(1);
-  await expect(page.locator('#model-account-note')).toContainText('e2e-account');
-  await page.locator('#model-close').click();
+  await expect(page.locator('#model-accounts')).toContainText('e2e-account');
+  await page.locator('#model-controls [data-close]').click();
   await expect(page.locator('#model-controls')).toBeHidden();
+});
+
+test('slash commands open the plan and files panels', async ({ page }) => {
+  await unlock(page);
+  await openSession(page);
+  await page.locator('#prompt').fill('/pl');
+  await expect(page.locator('#command-suggestions')).toContainText('/plan');
+  await page.locator('#command-suggestions .suggestion').first().click();
+  await expect(page.locator('#todos-dialog')).toBeVisible();
+  await expect(page.locator('#todos-body')).toContainText('Verify on a phone');
+  await page.locator('#todos-dialog [data-close]').click();
+
+  await page.locator('#session-menu').click();
+  await expect(page.locator('#sheet-dialog')).toBeVisible();
+  await page.locator('#sheet-body').getByText('Files', { exact: true }).click();
+  await expect(page.locator('#files-dialog')).toBeVisible();
+  await page.locator('#files-results').getByText('src/server.mjs').click();
+  await expect(page.locator('#file-content')).toContainText('contents of src/server.mjs');
+});
+
+test('Enter inserts a newline on touch devices and the button sends', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Enter sends by default on desktop.');
+  await unlock(page);
+  await openSession(page);
+  const prompt = page.locator('#prompt');
+  await prompt.fill('first line');
+  await prompt.press('Enter');
+  await prompt.pressSequentially('second line');
+  await expect(prompt).toHaveValue('first line\nsecond line');
+  await page.locator('#send').click();
+  await expect(prompt).toHaveValue('');
+  await expect(page.locator('.msg-user').last()).toContainText('second line');
 });
 
 test('attachments and in-site back navigation work on touch layouts', async ({ page, isMobile }) => {

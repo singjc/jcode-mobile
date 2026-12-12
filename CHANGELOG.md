@@ -4,6 +4,11 @@ All notable user-facing changes are recorded here.
 
 ## Unreleased
 
+- Rebuilt the interface: ChatGPT-style transcript with a collapsible "Worked" section per turn, bottom-sheet dialogs, and a cleaner composer.
+- Large sessions open fast: paged history with "load earlier", condensed view for very large transcripts, and no more reconnect loops.
+- Sessions outside the newest 300 (and archived sessions) can be opened.
+- Enter inserts a new line on phones; the send button sends. Configurable in Settings.
+- Added terminal commands: queue into a running turn, drop queued messages, compact, move tool to background, fork, clear, undo rewind, archive and restore, plan (todos), and file browsing and text search.
 - Improved release checks and service recovery.
 - Added automated release packaging with checksums, SBOM metadata, and a stable-release signing gate.
 - Synchronized Android and iOS native version metadata with `package.json`.

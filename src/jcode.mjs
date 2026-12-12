@@ -1,5 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
+import { MAX_DEPTH, pageFromFull, pageFromPeek } from './history.mjs';
 
 const execFile = promisify(execFileCallback);
 
@@ -12,6 +13,17 @@ const execFile = promisify(execFileCallback);
 const DEFAULT_MAX_WATCHED = 12;
 const MAX_NEW_WATCHERS_PER_LIST = 4;
 const WATCH_RETRY_MS = 60_000;
+// Full history needs an attachment and returns every message and image, which
+// takes seconds and hundreds of MB for long sessions. Above this transcript
+// size the condensed `peek_session` view is used instead.
+const FULL_HISTORY_MAX_BYTES = 8 * 1024 * 1024;
+const HISTORY_CACHE_MS = 30_000;
+const HISTORY_CACHE_ENTRIES = 4;
+// Session lookup covers far more than the visible list so older sessions
+// (and archived ones) can still be opened by ID.
+const CATALOG_LIMIT = 2000;
+const CATALOG_TTL_MS = 15_000;
+const unsupported = () => Object.assign(new Error('This JCode bridge does not support that action. Update jcode on your workstation.'), { status: 501 });
 
 /** Attach to the interactive daemon, never launch an isolated JCode instance. */
 export class JcodeAdapter {
@@ -19,7 +31,7 @@ export class JcodeAdapter {
     this.canUseUsageCommand = !connect;
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
-      return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.1.7' });
+      return JcodeClient.connect({ clientName: 'jcode-mobile-local/0.2.0' });
     });
     this.client = null;
     this.connecting = null;
@@ -38,6 +50,8 @@ export class JcodeAdapter {
       : Number.isInteger(envMax) && envMax >= 0 ? envMax : DEFAULT_MAX_WATCHED;
     this.presenceBaseline = new Map();
     this.eventListeners = new Set();
+    this.historyCache = new Map();
+    this.catalog = null;
   }
   async getClient() {
     if (this.client) return this.client;
@@ -74,9 +88,19 @@ export class JcodeAdapter {
   }
   // JCode SessionInfo.user_connected reports an attached user client; status
   // describes agent activity. Neither should be inferred from the other.
-  list() { return this.call('listSessions', { limit: 300 }); }
-  async listWithActivity() {
-    const sessions = await this.list();
+  list({ limit = 300, includeArchived = false } = {}) {
+    return this.call('listSessions', includeArchived ? { limit, includeArchived: true } : { limit });
+  }
+  /** Resolve any known session, including ones beyond the visible list. */
+  async findSession(id) {
+    if (this.catalog && Date.now() - this.catalog.at < CATALOG_TTL_MS && this.catalog.byId.has(id)) return this.catalog.byId.get(id);
+    const sessions = await this.call('listSessions', { limit: CATALOG_LIMIT, includeArchived: true });
+    this.catalog = { at: Date.now(), byId: new Map(sessions.map((session) => [session.session_id, session])) };
+    return this.catalog.byId.get(id) || null;
+  }
+  forgetCatalog() { this.catalog = null; }
+  async listWithActivity(options) {
+    const sessions = await this.list(options);
     const presenceSupported = sessions.some((s) => Object.hasOwn(s, 'user_connected'));
     if (presenceSupported) {
       for (const session of sessions) {
@@ -437,6 +461,35 @@ export class JcodeAdapter {
     });
   }
   history(id, limit = 120) { return this.call('peekSession', id, limit); }
+  /**
+   * One page of transcript, newest last. Small transcripts use the full
+   * history (tools, images, turn boundaries); large ones use peek so opening
+   * a 300 MB session costs about a second instead of timing out.
+   */
+  async historyPage(id, { limit = 60, before = 0, session } = {}) {
+    const bytes = Number(session?.transcript_bytes);
+    if (!Number.isFinite(bytes) || bytes <= FULL_HISTORY_MAX_BYTES) {
+      try {
+        // Older pages reuse the snapshot of an unchanged transcript; the newest page is always fresh.
+        const full = await this.fullHistory(id, `${session?.updated_at_ms}:${bytes}`, { reuse: before > 0 });
+        if (full) return { ...pageFromFull(full, { limit, before }), mode: 'full' };
+      } catch (error) {
+        if (!this.cannotShareLiveSession(error)) throw error;
+      }
+    }
+    const peeked = await this.history(id, Math.min(limit + before, MAX_DEPTH));
+    return { ...pageFromPeek(peeked, { limit, before }), mode: 'condensed' };
+  }
+  async fullHistory(id, cacheKey, { reuse = true } = {}) {
+    const cached = this.historyCache.get(id);
+    if (reuse && cacheKey && cached?.key === cacheKey && Date.now() - cached.at < HISTORY_CACHE_MS) return cached.value;
+    const value = await this.withAttachedClient(id, (client) => typeof client.getHistoryWithImages === 'function' ? client.getHistoryWithImages(id) : null);
+    if (!value) return null;
+    this.historyCache.delete(id);
+    this.historyCache.set(id, { key: `${cacheKey ?? ''}`, at: Date.now(), value });
+    while (this.historyCache.size > HISTORY_CACHE_ENTRIES) this.historyCache.delete(this.historyCache.keys().next().value);
+    return value;
+  }
   async historyWithImages(id, limit = 120) {
     try {
       return await this.withAttachedClient(id, async (client) => {
@@ -480,7 +533,37 @@ export class JcodeAdapter {
   decision(id, requestId, value) {
     return this.withAttachedClient(id, (client) => client.respondToPermission(id, requestId, value));
   }
-  async rename(id, title) { return this.call('renameSession', id, title); }
+  async rename(id, title) { this.forgetCatalog(); return this.call('renameSession', id, title); }
+  /** Session-scoped request on a short-lived attachment (needed by most bridge commands). */
+  attachedCall(id, method, ...args) {
+    return this.withAttachedClient(id, async (client) => {
+      if (typeof client[method] !== 'function') throw unsupported();
+      return client[method](id, ...args);
+    });
+  }
+  async unattachedCall(id, method, ...args) {
+    const client = await this.getClient();
+    if (typeof client[method] !== 'function') throw unsupported();
+    return this.call(method, id, ...args);
+  }
+  // Terminal-parity commands. Each mirrors a JCode TUI action.
+  interrupt(id, message, images = [], urgent = false) { return this.attachedCall(id, 'softInterruptWithImages', message, images, urgent); }
+  cancelQueued(id) { return this.attachedCall(id, 'cancelSoftInterrupts'); }
+  backgroundTool(id) { return this.attachedCall(id, 'backgroundToolResult'); }
+  compact(id) { return this.attachedCall(id, 'compact'); }
+  clear(id) { this.historyCache.delete(id); return this.attachedCall(id, 'clear'); }
+  rewindUndo(id) { this.historyCache.delete(id); return this.attachedCall(id, 'rewindUndo'); }
+  async fork(id) { this.forgetCatalog(); return this.attachedCall(id, 'forkSession'); }
+  async archive(id) { this.forgetCatalog(); return this.unattachedCall(id, 'archiveSession'); }
+  async restore(id) { this.forgetCatalog(); return this.unattachedCall(id, 'restoreSession'); }
+  async setSaved(id, saved) { this.forgetCatalog(); return this.unattachedCall(id, 'setSessionSaved', saved); }
+  async todos(id) {
+    try { return await this.unattachedCall(id, 'todoState'); }
+    catch (error) { if (error.status === 501) throw error; return this.attachedCall(id, 'todoState'); }
+  }
+  findFiles(id, query, limit) { return this.attachedCall(id, 'findFiles', query, limit); }
+  readFile(id, filePath, maxBytes) { return this.attachedCall(id, 'readFile', filePath, maxBytes); }
+  searchText(id, query, options) { return this.attachedCall(id, 'searchText', query, options); }
   async listen(id, emit) {
     let state = this.watching.get(id);
     if (!state) {
@@ -546,5 +629,7 @@ export class JcodeAdapter {
     this.background.clear();
     this.activityDetails.clear();
     this.eventListeners.clear();
+    this.historyCache.clear();
+    this.catalog = null;
   }
 }

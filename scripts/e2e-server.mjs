@@ -26,6 +26,8 @@ const adapter = {
   historyWithImages: async () => ({
     messages: [
       { role: 'user', content: 'Show the results' },
+      { role: 'assistant', content: '**Checking the test results**' },
+      { role: 'tool', content: 'all 44 tests passed', tool: { name: 'bash', detail: 'npm test' } },
       { role: 'assistant', content: '# Results\n\n| Check | Result |\n| --- | --- |\n| Login | Passed |\n| Mobile layout | Passed |' }
     ],
     images: []
@@ -67,7 +69,16 @@ const adapter = {
   setModel: async () => {},
   setEffort: async () => {},
   decision: async () => {},
-  rename: async () => {}
+  rename: async () => {},
+  interrupt: async (id, prompt) => calls.push(['interrupt', id, prompt]),
+  compact: async () => ({ message: 'Compaction scheduled' }),
+  todos: async () => ({ todos: [
+    { content: 'Write the mobile UI', status: 'completed' },
+    { content: 'Verify on a phone', status: 'in_progress' }
+  ] }),
+  findFiles: async () => ['src/server.mjs', 'public/js/main.js'],
+  readFile: async (_id, filePath) => ({ path: filePath, content: `// contents of ${filePath}\n`, size: 24 }),
+  searchText: async () => [{ path: 'src/server.mjs', line: 1, preview: 'import http' }]
 };
 
 const port = Number(process.env.JCODE_MOBILE_E2E_PORT || 4174);

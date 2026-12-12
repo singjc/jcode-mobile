@@ -1,5 +1,4 @@
 import http from 'node:http';
-import fs from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,216 +7,82 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import * as webPush from 'web-push';
 import { JcodeAdapter } from './jcode.mjs';
 import { collectDiagnostics, submitIssueReport } from './issue-report.mjs';
+import { SECURITY_HEADERS, CONTENT_TYPES, bad, json, bodyJson, readCookie, intParam } from './http.mjs';
+import { loadPassword, loadLoginSessions, loadPushState, normalizePushPreferences, normalizePushSubscription } from './store.mjs';
+import { prepareAttachments, promptWithFiles, discardStagedFiles } from './attachments.mjs';
+import { DEFAULT_PAGE, MAX_PAGE, MAX_DEPTH, pageFromPeek } from './history.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STATIC = path.join(ROOT, 'public');
-const CONTENT_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8' };
-const HEADERS = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
-  'X-Frame-Options': 'DENY',
-  'Cross-Origin-Resource-Policy': 'same-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-  'Cache-Control': 'no-store'
-};
 const COOKIE_NAME = 'jcode_mobile_sid';
 const NATIVE_ORIGINS = new Set(['capacitor://localhost', 'http://localhost', 'https://localhost']);
-const sha = (str) => createHash('sha256').update(str).digest();
-const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
-const bad = (message, status = 400) => Object.assign(new Error(message), { status });
-const json = (res, status, data, headers = {}) => {
-  res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...headers });
-  res.end(JSON.stringify(data));
-};
 const ID_PATTERN = /^[A-Za-z0-9_.:-]{1,160}$/;
-const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
-const MAX_ATTACHMENT_TOTAL = 16 * 1024 * 1024;
-const MAX_ATTACHMENTS = 5;
 const MAX_SEND_BODY_BYTES = 24 * 1024 * 1024;
 const MAX_ISSUE_REPORTS_PER_HOUR = 5;
 const MAX_TRACKED_CLIENTS = 10_000;
 const REQUEST_TIMEOUT_MS = 30_000;
-const INLINE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']);
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const VAPID_SUBJECT = 'https://github.com/1jehuang/jcode-mobile';
-async function loadPassword(configHome) {
-  await fsp.mkdir(configHome, { recursive: true, mode: 0o700 });
-  const passFile = path.join(configHome, 'password');
-  try {
-    const password = (await fsp.readFile(passFile, 'utf8')).trim();
-    if (!password) throw bad('Password file is empty');
-    await fsp.chmod(passFile, 0o600);
-    return { password, passFile };
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  const password = randomBytes(24).toString('base64url');
-  try { await fsp.writeFile(passFile, `${password}\n`, { flag: 'wx', mode: 0o600 }); }
-  catch (error) { if (error.code !== 'EEXIST') throw error; return loadPassword(configHome); }
-  return { password, passFile };
-}
+const STREAM_FIELDS = ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'task_id', 'label', 'summary', 'message', 'call_id', 'output', 'error', 'exit_code', 'reason', 'stop_reason'];
 
-async function loadSessions(configHome) {
-  const sessionFile = path.join(configHome, 'sessions.json');
-  try {
-    const entries = JSON.parse(await fsp.readFile(sessionFile, 'utf8'));
-    await fsp.chmod(sessionFile, 0o600);
-    const sessions = new Map();
-    if (Array.isArray(entries)) {
-      for (const entry of entries) {
-        if (typeof entry?.hash === 'string' && /^[a-f0-9]{64}$/.test(entry.hash) && Number.isFinite(entry.expiresAt) && entry.expiresAt > Date.now()) sessions.set(entry.hash, { createdAt: Number(entry.createdAt) || Date.now(), expiresAt: entry.expiresAt });
-      }
+const sha = (value) => createHash('sha256').update(value).digest();
+const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
+
+/** Only files that exist in public/ at startup are servable. Request paths never reach the filesystem. */
+async function staticRoutes() {
+  const routes = new Map();
+  async function walk(directory, prefix) {
+    for (const entry of await fsp.readdir(directory, { withFileTypes: true })) {
+      const route = `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) await walk(path.join(directory, entry.name), route);
+      else if (CONTENT_TYPES[path.extname(entry.name)]) routes.set(route, path.join(directory, entry.name));
     }
-    return { file: sessionFile, sessions };
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return { file: sessionFile, sessions: new Map() };
   }
+  await walk(STATIC, '');
+  routes.set('/', path.join(STATIC, 'index.html'));
+  return routes;
 }
 
-async function saveSessions(file, sessions) {
-  const temporary = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-  await fsp.writeFile(temporary, `${JSON.stringify([...sessions].map(([hash, value]) => ({ hash, ...value })))}\n`, { mode: 0o600 });
-  await fsp.rename(temporary, file);
-  await fsp.chmod(file, 0o600);
-}
-async function loadPushKeys(configHome) {
-  const keyFile = path.join(configHome, 'push-keys.json');
-  try {
-    const keys = JSON.parse(await fsp.readFile(keyFile, 'utf8'));
-    if (typeof keys.publicKey === 'string' && typeof keys.privateKey === 'string') {
-      await fsp.chmod(keyFile, 0o600);
-      return keys;
+/** Fixed-window per-client counter, bounded so it cannot grow without limit. */
+function rateLimiter({ limit, windowMs }) {
+  const clients = new Map();
+  return (key) => {
+    const now = Date.now();
+    if (clients.size > MAX_TRACKED_CLIENTS) {
+      for (const [client, value] of clients) if (now - value.startedAt >= windowMs) clients.delete(client);
+      while (clients.size > MAX_TRACKED_CLIENTS) clients.delete(clients.keys().next().value);
     }
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  const keys = webPush.generateVAPIDKeys();
-  await fsp.writeFile(keyFile, `${JSON.stringify(keys)}\n`, { mode: 0o600 });
-  return keys;
-}
-
-async function loadPushSubscriptions(configHome) {
-  const subscriptionFile = path.join(configHome, 'push-subscriptions.json');
-  try {
-    const entries = JSON.parse(await fsp.readFile(subscriptionFile, 'utf8'));
-    await fsp.chmod(subscriptionFile, 0o600);
-    return { file: subscriptionFile, subscriptions: new Map(Array.isArray(entries) ? entries.filter((entry) => entry?.endpoint).map((entry) => [entry.endpoint, entry]) : []) };
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return { file: subscriptionFile, subscriptions: new Map() };
-  }
-}
-
-async function savePushSubscriptions(file, subscriptions) {
-  await fsp.writeFile(file, `${JSON.stringify([...subscriptions.values()])}\n`, { mode: 0o600 });
-  await fsp.chmod(file, 0o600);
-}
-
-function normalizePushPreferences(value) {
-  return {
-    review: value?.review !== false,
-    done: value?.done !== false
+    const current = clients.get(key);
+    if (!current || now - current.startedAt >= windowMs) { clients.set(key, { startedAt: now, count: 1 }); return true; }
+    if (current.count >= limit) return false;
+    current.count++;
+    return true;
   };
 }
 
-function normalizePushSubscription(value) {
-  if (!value || typeof value !== 'object' || typeof value.endpoint !== 'string' || !/^https:\/\//.test(value.endpoint) || value.endpoint.length > 2048) throw bad('Invalid push subscription');
-  if (!value.keys || typeof value.keys.p256dh !== 'string' || typeof value.keys.auth !== 'string' || value.keys.p256dh.length > 512 || value.keys.auth.length > 512) throw bad('Invalid push subscription keys');
-  return {
-    endpoint: value.endpoint,
-    expirationTime: Number.isFinite(value.expirationTime) ? value.expirationTime : null,
-    keys: { p256dh: value.keys.p256dh, auth: value.keys.auth }
-  };
+function requireMethod(adapter, method) {
+  if (typeof adapter[method] !== 'function') throw bad('This JCode bridge does not support that action.', 501);
 }
 
-async function bodyJson(req, maxBytes = 16_384) {
-  const type = (req.headers['content-type'] ?? '').split(';')[0];
-  if (type !== 'application/json') throw bad('JSON request required', 415);
-  const declaredLength = Number(req.headers['content-length']);
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw bad('Request too large', 413);
-  let len = 0;
-  const chunks = [];
-  for await (const chunk of req) {
-    len += chunk.length;
-    if (len > maxBytes) throw bad('Request too large', 413);
-    chunks.push(chunk);
-  }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-  catch { throw bad('Invalid JSON'); }
-}
-
-function safeUploadName(value) {
-  const name = path.basename(String(value || 'upload')).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 100);
-  return name || 'upload';
-}
-
-function decodeAttachment(value) {
-  if (typeof value !== 'string' || !value || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) throw bad('Invalid attachment data');
-  const bytes = Buffer.from(value, 'base64');
-  if (!bytes.length || bytes.length > MAX_ATTACHMENT_BYTES) throw bad('Each attachment must be between 1 byte and 8 MiB');
-  return bytes;
-}
-
-async function prepareAttachments(session, attachments) {
-  if (attachments === undefined) return { images: [], files: [] };
-  if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS) throw bad('Attach up to 5 files at a time');
-  let total = 0;
-  const images = [];
-  const files = [];
-  for (const attachment of attachments) {
-    if (!attachment || typeof attachment !== 'object') throw bad('Invalid attachment');
-    const type = typeof attachment.type === 'string' ? attachment.type.toLowerCase().slice(0, 120) : 'application/octet-stream';
-    const bytes = decodeAttachment(attachment.data);
-    total += bytes.length;
-    if (total > MAX_ATTACHMENT_TOTAL) throw bad('Attachments are limited to 16 MiB per message');
-    if (INLINE_IMAGE_TYPES.has(type)) {
-      images.push([type, Buffer.from(bytes).toString('base64')]);
-      continue;
-    }
-    if (!session?.working_dir || !path.isAbsolute(session.working_dir)) throw bad('This session has no usable working directory for file uploads');
-    const directory = path.join(session.working_dir, '.jcode-mobile-uploads');
-    await fsp.mkdir(directory, { recursive: true, mode: 0o700 });
-    const storedName = `${randomBytes(8).toString('hex')}-${safeUploadName(attachment.name)}`;
-    await fsp.writeFile(path.join(directory, storedName), bytes, { flag: 'wx', mode: 0o600 });
-    files.push({ name: safeUploadName(attachment.name), path: `.jcode-mobile-uploads/${storedName}`, absolutePath: path.join(directory, storedName) });
-  }
-  return { images, files };
-}
-
-function safeHistoryImages(images) {
-  if (!Array.isArray(images)) return [];
-  return images.filter((image) => INLINE_IMAGE_TYPES.has(String(image?.media_type || '').toLowerCase()) && typeof image.data === 'string' && image.data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(image.data) && image.data.length <= Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4)
-    .slice(0, 32)
-    .map((image) => ({
-      media_type: String(image.media_type).toLowerCase(),
-      data: image.data,
-      label: typeof image.label === 'string' ? image.label.slice(0, 200) : undefined,
-      history_message_index: Number.isInteger(image.history_message_index) ? image.history_message_index : undefined
-    }));
+function stringField(body, name, { min = 1, max, label = name }) {
+  const value = body[name];
+  if (typeof value !== 'string' || value.trim().length < min || value.length > max) throw bad(`${label} must be ${min}–${max} characters`);
+  return value.trim();
 }
 
 export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1' } = {}) {
   const { password, passFile } = await loadPassword(configHome);
-  const sessionState = await loadSessions(configHome);
-  const sessionMaxAge = 7 * 24 * 60 * 60_000;
-  const pruneSessions = () => {
-    const now = Date.now();
-    let changed = false;
-    for (const [hash, session] of sessionState.sessions) if (session.expiresAt <= now) { sessionState.sessions.delete(hash); changed = true; }
-    return changed;
-  };
-  if (pruneSessions()) await saveSessions(sessionState.file, sessionState.sessions);
-  const vapidKeys = await loadPushKeys(configHome);
-  webPush.setVapidDetails(VAPID_SUBJECT, vapidKeys.publicKey, vapidKeys.privateKey);
-  const pushState = await loadPushSubscriptions(configHome);
-  const failures = new Map();
-  const issueReports = new Map();
-  const events = new Set();
+  const logins = await loadLoginSessions(configHome);
+  const push = await loadPushState(configHome);
+  webPush.setVapidDetails(VAPID_SUBJECT, push.keys.publicKey, push.keys.privateKey);
+  const publicFiles = await staticRoutes();
+  const loginFailures = new Map();
+  const allowReport = rateLimiter({ limit: MAX_ISSUE_REPORTS_PER_HOUR, windowMs: 60 * 60_000 });
+  const openStreams = new Set();
   const sessionLabels = new Map();
 
   async function notifyPush(event) {
-    if (!['permission_request', 'turn_done'].includes(event?.ev) || typeof event.session_id !== 'string') return;
+    if (!['permission_request', 'turn_done'].includes(event?.ev) || typeof event.session_id !== 'string' || !push.subscriptions.size) return;
     const kind = event.ev === 'permission_request' ? 'review' : 'done';
     const label = sessionLabels.get(event.session_id) || 'JCode session';
     const payload = JSON.stringify({
@@ -227,7 +92,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       tag: `jcode-${event.session_id}-${kind}`
     });
     let changed = false;
-    await Promise.all([...pushState.subscriptions.values()].map(async (entry) => {
+    await Promise.all([...push.subscriptions.values()].map(async (entry) => {
       if (entry.preferences?.[kind] === false) return;
       try {
         const { preferences: _preferences, ...subscription } = entry;
@@ -235,19 +100,227 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         entry.lastUsedAt = Date.now();
         changed = true;
       } catch (error) {
-        if ([404, 410].includes(error.statusCode)) {
-          pushState.subscriptions.delete(entry.endpoint);
-          changed = true;
-        }
+        if ([404, 410].includes(error.statusCode)) { push.subscriptions.delete(entry.endpoint); changed = true; }
       }
     }));
-    if (changed) await savePushSubscriptions(pushState.file, pushState.subscriptions).catch(() => {});
+    if (changed) await push.save().catch(() => {});
+  }
+  const removeEventListener = typeof adapter.onEvent === 'function' ? adapter.onEvent((event) => { void notifyPush(event); }) : () => {};
+
+  async function findSession(id) {
+    if (!ID_PATTERN.test(id)) throw bad('Invalid session ID');
+    // Authorize only known session IDs rather than passing attacker-controlled values to the SDK.
+    const session = typeof adapter.findSession === 'function'
+      ? await adapter.findSession(id)
+      : (await adapter.list()).find((candidate) => candidate.session_id === id);
+    if (!session) throw bad('Session no longer exists; refresh the list', 404);
+    return session;
   }
 
-  const removeEventListener = typeof adapter.onEvent === 'function'
-    ? adapter.onEvent((event) => { void notifyPush(event); })
-    : () => {};
-  if (pushState.subscriptions.size) await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
+  async function sendLike(op, { id, session, body }) {
+    if (typeof body.prompt !== 'string' || body.prompt.length > 15_000) throw bad('Prompt must be 0–15,000 characters');
+    const prepared = await prepareAttachments(session, body.attachments);
+    if (!body.prompt.trim() && !prepared.images.length && !prepared.files.length) throw bad('Add a message or attachment');
+    const content = promptWithFiles(body.prompt, prepared);
+    try {
+      if (op === 'interrupt') { requireMethod(adapter, 'interrupt'); await adapter.interrupt(id, content, prepared.images, body.urgent === true); }
+      else await adapter.send(id, content, prepared.images);
+    } catch (error) {
+      await discardStagedFiles(prepared);
+      throw error;
+    }
+    return { files: prepared.files.map((file) => file.name) };
+  }
+
+  // GET /api/sessions/:id/:op
+  const sessionQueries = {
+    async info({ session }) { return { session }; },
+    async history({ id, session, url }) {
+      const limit = intParam(url, 'limit', { min: 1, max: MAX_PAGE, fallback: DEFAULT_PAGE });
+      const before = intParam(url, 'before', { min: 0, max: MAX_DEPTH, fallback: 0 });
+      if (typeof adapter.historyPage === 'function') return adapter.historyPage(id, { limit, before, session });
+      if (typeof adapter.historyWithImages === 'function') {
+        const { messages = [], images = [] } = await adapter.historyWithImages(id, limit + before);
+        return { ...pageFromPeek(messages, { limit, before }), images: before ? [] : images.filter((image) => image?.data), mode: 'full' };
+      }
+      return { ...pageFromPeek(await adapter.history(id, limit + before), { limit, before }), mode: 'condensed' };
+    },
+    async runtime({ id }) {
+      if (typeof adapter.runtime !== 'function') return { runtime: { available: false, reason: 'Runtime usage is not supported by this JCode bridge.' } };
+      return { runtime: await adapter.runtime(id) };
+    },
+    async settings({ id }) {
+      if (typeof adapter.settings !== 'function') return { settings: { available: false, reason: 'Model selection is not supported by this JCode bridge.' } };
+      return { settings: await adapter.settings(id) };
+    },
+    async todos({ id }) { requireMethod(adapter, 'todos'); return { todos: await adapter.todos(id) }; },
+    async files({ id, url }) {
+      requireMethod(adapter, 'findFiles');
+      const query = (url.searchParams.get('q') || '').slice(0, 200);
+      return { paths: await adapter.findFiles(id, query, intParam(url, 'limit', { min: 1, max: 200, fallback: 60 })) };
+    },
+    async file({ id, url }) {
+      requireMethod(adapter, 'readFile');
+      const filePath = url.searchParams.get('path') || '';
+      if (!filePath || filePath.length > 1000 || filePath.includes('\0')) throw bad('Invalid file path');
+      return { file: await adapter.readFile(id, filePath, 256 * 1024) };
+    },
+    async search({ id, url }) {
+      requireMethod(adapter, 'searchText');
+      const query = (url.searchParams.get('q') || '').trim();
+      if (!query || query.length > 200) throw bad('Search text must be 1–200 characters');
+      return { matches: await adapter.searchText(id, query, { limit: 100 }) };
+    }
+  };
+
+  // POST /api/sessions/:id/:op. Each handler returns extra fields for `{ ok: true }`.
+  const sessionCommands = {
+    send: { maxBytes: MAX_SEND_BODY_BYTES, run: (context) => sendLike('send', context) },
+    interrupt: { maxBytes: MAX_SEND_BODY_BYTES, run: (context) => sendLike('interrupt', context) },
+    async settings({ id, body }) {
+      const hasModel = Object.hasOwn(body, 'model');
+      const hasEffort = Object.hasOwn(body, 'effort');
+      if (!hasModel && !hasEffort) throw bad('Choose a model or reasoning effort');
+      if (hasModel && (typeof body.model !== 'string' || body.model.length < 1 || body.model.length > 300)) throw bad('Invalid model');
+      if (hasEffort && (typeof body.effort !== 'string' || body.effort.length < 1 || body.effort.length > 40)) throw bad('Invalid reasoning effort');
+      if (hasModel) { requireMethod(adapter, 'setModel'); await adapter.setModel(id, body.model); }
+      if (hasEffort) { requireMethod(adapter, 'setEffort'); await adapter.setEffort(id, body.effort); }
+    },
+    async cancel({ id }) { await adapter.cancel(id); },
+    async decision({ id, body }) {
+      if (!['allow', 'deny'].includes(body.decision) || typeof body.request_id !== 'string' || body.request_id.length > 150) throw bad('Invalid decision');
+      await adapter.decision(id, body.request_id, body.decision);
+    },
+    async rename({ id, body }) { await adapter.rename(id, stringField(body, 'title', { max: 100, label: 'Title' })); },
+    async compact({ id }) { requireMethod(adapter, 'compact'); const message = await adapter.compact(id); return { message: typeof message === 'string' ? message : 'Compaction scheduled' }; },
+    async fork({ id }) { requireMethod(adapter, 'fork'); return { session: await adapter.fork(id) }; },
+    async clear({ id }) { requireMethod(adapter, 'clear'); await adapter.clear(id); },
+    async archive({ id }) { requireMethod(adapter, 'archive'); await adapter.archive(id); },
+    async restore({ id }) { requireMethod(adapter, 'restore'); await adapter.restore(id); },
+    async save({ id, body }) { requireMethod(adapter, 'setSaved'); await adapter.setSaved(id, body.saved !== false); },
+    async 'background-tool'({ id }) { requireMethod(adapter, 'backgroundTool'); return { result: await adapter.backgroundTool(id) }; },
+    async 'cancel-queued'({ id }) { requireMethod(adapter, 'cancelQueued'); await adapter.cancelQueued(id); },
+    async 'rewind-undo'({ id }) { requireMethod(adapter, 'rewindUndo'); await adapter.rewindUndo(id); }
+  };
+
+  async function streamSession(req, res, id) {
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 3000\n: connected\n\n');
+    const emit = (event) => {
+      if (res.writableEnded) return;
+      const sanitized = { ev: event.ev, session_id: id };
+      for (const field of STREAM_FIELDS) if (typeof event[field] === 'string') sanitized[field] = event[field].slice(0, 24_000);
+      if (Number.isFinite(event.percent)) sanitized.percent = event.percent;
+      if (typeof event.done === 'boolean') sanitized.done = event.done;
+      try {
+        res.write(`data: ${JSON.stringify(sanitized)}\n\n`);
+        if (event.ev === 'stream_error') res.end(); // EventSource reconnects with backoff on the client.
+      } catch { /* disconnected */ }
+    };
+    const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, 20_000);
+    let release = () => {};
+    const close = () => { clearInterval(heartbeat); release(); openStreams.delete(close); };
+    openStreams.add(close);
+    res.on('close', close);
+    release = await adapter.listen(id, emit);
+    if (res.destroyed || res.writableEnded) close();
+  }
+
+  async function handleSession(req, res, url, id, op) {
+    const session = await findSession(id);
+    const context = { id, session, url };
+    if (req.method === 'GET') {
+      if (op === 'stream') return streamSession(req, res, id);
+      const query = sessionQueries[op];
+      if (!query) throw bad('Unknown API route', 404);
+      return json(res, 200, await query(context));
+    }
+    if (req.method !== 'POST') throw bad('Method not allowed', 405);
+    const command = sessionCommands[op];
+    if (!command) throw bad('Unknown operation', 404);
+    const run = typeof command === 'function' ? command : command.run;
+    context.body = await bodyJson(req, command.maxBytes ?? 16_384);
+    return json(res, 200, { ok: true, ...(await run(context) || {}) });
+  }
+
+  function cookieHeader(value, maxAge, req, nativeOrigin) {
+    const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
+    return `${COOKIE_NAME}=${value}; HttpOnly; SameSite=${nativeOrigin ? 'None' : 'Strict'}; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  }
+
+  async function login(req, res, nativeOrigin) {
+    const ip = req.socket.remoteAddress || '';
+    if (loginFailures.size > MAX_TRACKED_CLIENTS) {
+      for (const [key, value] of loginFailures) if (Date.now() >= value.after) loginFailures.delete(key);
+      while (loginFailures.size > MAX_TRACKED_CLIENTS) loginFailures.delete(loginFailures.keys().next().value);
+    }
+    const prior = loginFailures.get(ip) || { count: 0, after: 0 };
+    if (prior.count >= 6 && Date.now() < prior.after) throw bad('Too many attempts. Retry later.', 429);
+    const body = await bodyJson(req);
+    if (typeof body.password !== 'string' || !constantMatch(body.password, password)) {
+      loginFailures.set(ip, { count: prior.count + 1, after: Date.now() + 15 * 60_000 });
+      throw bad('Incorrect access password', 401);
+    }
+    loginFailures.delete(ip);
+    const token = randomBytes(32).toString('base64url');
+    logins.sessions.set(sha(token).toString('hex'), { createdAt: Date.now(), expiresAt: Date.now() + SESSION_MAX_AGE_MS });
+    await logins.save();
+    return json(res, 200, { authenticated: true }, { 'Set-Cookie': cookieHeader(token, SESSION_MAX_AGE_MS / 1000, req, nativeOrigin) });
+  }
+
+  async function issueReport(req, res) {
+    const body = await bodyJson(req, 20_000);
+    const title = stringField(body, 'title', { min: 3, max: 160, label: 'Title' });
+    const description = stringField(body, 'description', { min: 10, max: 10_000, label: 'Description' });
+    if (body.session_id !== undefined && (typeof body.session_id !== 'string' || !ID_PATTERN.test(body.session_id))) throw bad('Invalid session ID');
+    if (!allowReport(req.socket.remoteAddress || '')) throw bad('Too many issue reports. Retry later.', 429);
+    const selectedSession = body.session_id ? `\nSelected session: ${body.session_id}` : '';
+    const diagnostics = `${await collectDiagnostics(configHome)}${selectedSession}`.slice(0, 50_000);
+    return json(res, 201, await submitIssueReport({ configHome, title, description, diagnostics }));
+  }
+
+  async function handleApi(req, res, url) {
+    const { pathname: route } = url;
+    const method = req.method;
+    if (route === '/api/sessions' && method === 'GET') {
+      const limit = intParam(url, 'limit', { min: 1, max: 2000, fallback: 300 });
+      const options = { limit, includeArchived: url.searchParams.get('archived') === '1' };
+      const sessions = await (adapter.listWithActivity ? adapter.listWithActivity(options) : adapter.list(options));
+      for (const session of sessions) if (typeof session?.session_id === 'string') sessionLabels.set(session.session_id, session.title || session.agent_label || 'JCode session');
+      return json(res, 200, { sessions, limit });
+    }
+    if (route === '/api/sessions' && method === 'POST') {
+      const body = await bodyJson(req);
+      if (typeof body.path !== 'string' || !path.isAbsolute(body.path) || body.path.length > 1000) throw bad('Enter an absolute working-directory path');
+      if (!(await fsp.stat(body.path).catch(() => null))?.isDirectory()) throw bad('Working directory not found');
+      adapter.forgetCatalog?.();
+      return json(res, 201, { session: await adapter.start('', body.path) });
+    }
+    if (route === '/api/push/config' && method === 'GET') {
+      const endpoint = url.searchParams.get('endpoint');
+      const existing = endpoint ? push.subscriptions.get(endpoint) : null;
+      return json(res, 200, { available: true, publicKey: push.keys.publicKey, public_key: push.keys.publicKey, subscribed: !!existing, preferences: existing?.preferences || normalizePushPreferences() });
+    }
+    if (route === '/api/push/subscribe' && method === 'POST') {
+      const body = await bodyJson(req, 32_768);
+      const subscription = normalizePushSubscription(body.subscription || body);
+      push.subscriptions.set(subscription.endpoint, { ...subscription, preferences: normalizePushPreferences(body.preferences), createdAt: push.subscriptions.get(subscription.endpoint)?.createdAt || Date.now(), lastUsedAt: Date.now() });
+      await push.save();
+      return json(res, 200, { subscribed: true, preferences: push.subscriptions.get(subscription.endpoint).preferences });
+    }
+    if (route === '/api/push/unsubscribe' && method === 'POST') {
+      const body = await bodyJson(req, 8_192);
+      if (typeof body.endpoint !== 'string' || !body.endpoint.startsWith('https://')) throw bad('Invalid push endpoint');
+      push.subscriptions.delete(body.endpoint);
+      await push.save();
+      return json(res, 200, { subscribed: false });
+    }
+    if (route === '/api/issue-report/diagnostics' && method === 'GET') return json(res, 200, { diagnostics: await collectDiagnostics(configHome) });
+    if (route === '/api/issue-report' && method === 'POST') return issueReport(req, res);
+    const match = route.match(/^\/api\/sessions\/([^/]+)\/([a-z-]+)$/);
+    if (!match) return json(res, 404, { error: 'Unknown API route' });
+    return handleSession(req, res, url, decodeURIComponent(match[1]), match[2]);
+  }
 
   async function handler(req, res) {
     try {
@@ -262,234 +335,61 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
         res.setHeader('Vary', 'Origin');
+        if (method === 'OPTIONS' && route.startsWith('/api/')) return json(res, 204, null);
       }
-      if (nativeOrigin && method === 'OPTIONS' && route.startsWith('/api/')) {
-        return json(res, 204, null);
-      }
-      if (method === 'POST') {
+      if (method === 'POST' && !nativeOrigin) {
         let originHost = '';
         try { originHost = new URL(origin).host; } catch { /* fail closed */ }
         // Tailscale Serve may preserve Host or forward the external HTTPS host.
         const allowedHosts = [req.headers.host];
-        if (req.headers['x-forwarded-proto'] === 'https' && typeof req.headers['x-forwarded-host'] === 'string') {
-          allowedHosts.push(req.headers['x-forwarded-host']);
-        }
-        if (!nativeOrigin && (!originHost || !allowedHosts.includes(originHost))) throw bad('Cross-origin request denied', 403);
+        if (req.headers['x-forwarded-proto'] === 'https' && typeof req.headers['x-forwarded-host'] === 'string') allowedHosts.push(req.headers['x-forwarded-host']);
+        if (!originHost || !allowedHosts.includes(originHost)) throw bad('Cross-origin request denied', 403);
       }
-      const cookie = (req.headers.cookie || '').split(';').map((x) => x.trim())
-        .find((x) => x.startsWith(COOKIE_NAME + '='))?.slice(COOKIE_NAME.length + 1);
+      if ((route === '/healthz' || route === '/readyz') && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
+      const cookie = readCookie(req, COOKIE_NAME);
       const cookieHash = cookie && /^[A-Za-z0-9_-]{20,256}$/.test(cookie) ? sha(cookie).toString('hex') : null;
-      const authenticated = !!cookieHash && sessionState.sessions.has(cookieHash) && sessionState.sessions.get(cookieHash).expiresAt > Date.now();
-      if (cookieHash && !authenticated && sessionState.sessions.has(cookieHash)) { sessionState.sessions.delete(cookieHash); await saveSessions(sessionState.file, sessionState.sessions); }
-      if (route === '/healthz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
-      if (route === '/readyz' && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
-      if (route === '/api/auth' && method === 'GET') return json(res, 200, { authenticated: !!authenticated });
-      if (route === '/api/login' && method === 'POST') {
-        const ip = req.socket.remoteAddress || '';
-        if (failures.size > MAX_TRACKED_CLIENTS) {
-          for (const [key, value] of failures) if (Date.now() >= value.after) failures.delete(key);
-          while (failures.size > MAX_TRACKED_CLIENTS) failures.delete(failures.keys().next().value);
-        }
-        const prior = failures.get(ip) || { count: 0, after: 0 };
-        if (prior.count >= 6 && Date.now() < prior.after) throw bad('Too many attempts. Retry later.', 429);
-        const body = await bodyJson(req);
-        if (typeof body.password !== 'string' || !constantMatch(body.password, password)) {
-          failures.set(ip, { count: prior.count + 1, after: Date.now() + 15 * 60_000 });
-          throw bad('Incorrect access password', 401);
-        }
-        failures.delete(ip);
-        const token = randomBytes(32).toString('base64url');
-        sessionState.sessions.set(sha(token).toString('hex'), { createdAt: Date.now(), expiresAt: Date.now() + sessionMaxAge });
-        await saveSessions(sessionState.file, sessionState.sessions);
-        const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
-        const sameSite = nativeOrigin ? 'None' : 'Strict';
-        return json(res, 200, { authenticated: true }, {
-          'Set-Cookie': `${COOKIE_NAME}=${token}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=604800${secure ? '; Secure' : ''}`
-        });
-      }
+      const login_ = cookieHash ? logins.sessions.get(cookieHash) : null;
+      const authenticated = !!login_ && login_.expiresAt > Date.now();
+      if (login_ && !authenticated) { logins.sessions.delete(cookieHash); await logins.save(); }
+      if (route === '/api/auth' && method === 'GET') return json(res, 200, { authenticated });
+      if (route === '/api/login' && method === 'POST') return await login(req, res, nativeOrigin);
       if (route === '/api/logout' && method === 'POST') {
-        if (cookieHash && sessionState.sessions.delete(cookieHash)) await saveSessions(sessionState.file, sessionState.sessions);
-        const secure = req.headers['x-forwarded-proto'] === 'https' || nativeOrigin;
-        const sameSite = nativeOrigin ? 'None' : 'Strict';
-        return json(res, 200, { authenticated: false }, {
-          'Set-Cookie': `${COOKIE_NAME}=; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=0${secure ? '; Secure' : ''}`
-        });
+        if (cookieHash && logins.sessions.delete(cookieHash)) await logins.save();
+        return json(res, 200, { authenticated: false }, { 'Set-Cookie': cookieHeader('', 0, req, nativeOrigin) });
       }
       if (route.startsWith('/api/')) {
         if (!authenticated) return json(res, 401, { error: 'Sign in to your local JCode Mobile dashboard.' });
-        if (route === '/api/sessions' && method === 'GET') {
-          const sessions = await (adapter.listWithActivity ? adapter.listWithActivity() : adapter.list());
-          for (const session of sessions) if (typeof session?.session_id === 'string') sessionLabels.set(session.session_id, session.title || session.agent_label || 'JCode session');
-          return json(res, 200, { sessions });
-        }
-        if (route === '/api/push/config' && method === 'GET') {
-          const endpoint = url.searchParams.get('endpoint');
-          const existing = endpoint ? pushState.subscriptions.get(endpoint) : null;
-          return json(res, 200, { available: true, publicKey: vapidKeys.publicKey, public_key: vapidKeys.publicKey, subscribed: !!existing, preferences: existing?.preferences || normalizePushPreferences() });
-        }
-        if (route === '/api/issue-report/diagnostics' && method === 'GET') {
-          return json(res, 200, { diagnostics: await collectDiagnostics(configHome) });
-        }
-        if (route === '/api/issue-report' && method === 'POST') {
-          const body = await bodyJson(req, 20_000);
-          if (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.length > 160) throw bad('Title must be 3–160 characters');
-          if (typeof body.description !== 'string' || body.description.trim().length < 10 || body.description.length > 10_000) throw bad('Description must be 10–10,000 characters');
-          if (body.session_id !== undefined && (typeof body.session_id !== 'string' || !ID_PATTERN.test(body.session_id))) throw bad('Invalid session ID');
-          const ip = req.socket.remoteAddress || '';
-          const now = Date.now();
-          if (issueReports.size > MAX_TRACKED_CLIENTS) {
-            for (const [key, value] of issueReports) if (now - value.startedAt >= 60 * 60_000) issueReports.delete(key);
-            while (issueReports.size > MAX_TRACKED_CLIENTS) issueReports.delete(issueReports.keys().next().value);
-          }
-          const reportState = issueReports.get(ip);
-          if (reportState && now - reportState.startedAt < 60 * 60_000 && reportState.count >= MAX_ISSUE_REPORTS_PER_HOUR) throw bad('Too many issue reports. Retry later.', 429);
-          if (!reportState || now - reportState.startedAt >= 60 * 60_000) issueReports.set(ip, { startedAt: now, count: 1 });
-          else reportState.count += 1;
-          const selectedSession = body.session_id ? `\nSelected session: ${body.session_id}` : '';
-          const diagnostics = `${await collectDiagnostics(configHome)}${selectedSession}`.slice(0, 50_000);
-          return json(res, 201, await submitIssueReport({ configHome, title: body.title.trim(), description: body.description.trim(), diagnostics }));
-        }
-        if (route === '/api/push/subscribe' && method === 'POST') {
-          const body = await bodyJson(req, 32_768);
-          const subscription = normalizePushSubscription(body.subscription || body);
-          pushState.subscriptions.set(subscription.endpoint, { ...subscription, preferences: normalizePushPreferences(body.preferences), createdAt: pushState.subscriptions.get(subscription.endpoint)?.createdAt || Date.now(), lastUsedAt: Date.now() });
-          await savePushSubscriptions(pushState.file, pushState.subscriptions);
-          await Promise.resolve(adapter.ensureGlobalWatcher?.()).catch(() => {});
-          return json(res, 200, { subscribed: true, preferences: pushState.subscriptions.get(subscription.endpoint).preferences });
-        }
-        if (route === '/api/push/unsubscribe' && method === 'POST') {
-          const body = await bodyJson(req, 8_192);
-          if (typeof body.endpoint !== 'string' || !body.endpoint.startsWith('https://')) throw bad('Invalid push endpoint');
-          pushState.subscriptions.delete(body.endpoint);
-          await savePushSubscriptions(pushState.file, pushState.subscriptions);
-          return json(res, 200, { subscribed: false });
-        }
-        if (route === '/api/sessions' && method === 'POST') {
-          const b = await bodyJson(req);
-          if (typeof b.path !== 'string' || !path.isAbsolute(b.path) || b.path.length > 1000) throw bad('Enter an absolute working-directory path');
-          if (!(await fsp.stat(b.path).catch(() => null))?.isDirectory()) throw bad('Working directory not found');
-          return json(res, 201, { session: await adapter.start('', b.path) });
-        }
-        const m = route.match(/^\/api\/sessions\/([^/]+)\/(history|stream|runtime|settings|send|cancel|decision|rename)$/);
-        if (!m) return json(res, 404, { error: 'Unknown API route' });
-        const id = decodeURIComponent(m[1]);
-        const op = m[2];
-        if (!ID_PATTERN.test(id)) throw bad('Invalid session ID');
-        // Authorize only known session IDs rather than passing attacker-controlled paths to SDK.
-        const sessions = await adapter.list();
-        const session = sessions.find((candidate) => candidate.session_id === id);
-        if (!session) throw bad('Session no longer exists; refresh the list', 404);
-        if (op === 'history' && method === 'GET') {
-          if (typeof adapter.historyWithImages === 'function') {
-            const history = await adapter.historyWithImages(id, 120);
-            return json(res, 200, { messages: history.messages || [], images: safeHistoryImages(history.images) });
-          }
-          return json(res, 200, { messages: await adapter.history(id, 120), images: [] });
-        }
-        if (op === 'runtime' && method === 'GET') {
-          if (typeof adapter.runtime !== 'function') return json(res, 200, { runtime: { available: false, reason: 'Runtime usage is not supported by this JCode bridge.' } });
-          return json(res, 200, { runtime: await adapter.runtime(id) });
-        }
-        if (op === 'settings' && method === 'GET') {
-          if (typeof adapter.settings !== 'function') return json(res, 200, { settings: { available: false, reason: 'Model selection is not supported by this JCode bridge.' } });
-          return json(res, 200, { settings: await adapter.settings(id) });
-        }
-        if (op === 'stream' && method === 'GET') {
-          res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
-          res.write('retry: 2000\n: connected\n\n');
-          const safeEmit = (event) => {
-            if (!res.writableEnded) {
-              const sanitized = { ev: event.ev, session_id: id };
-              for (const field of ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'task_id', 'label', 'summary', 'message', 'call_id', 'output', 'error', 'exit_code']) {
-                if (typeof event[field] === 'string') sanitized[field] = event[field].slice(0, 24_000);
-              }
-              for (const field of ['percent']) {
-                if (Number.isFinite(event[field])) sanitized[field] = event[field];
-              }
-              if (typeof event.done === 'boolean') sanitized.done = event.done;
-              try {
-                res.write(`data: ${JSON.stringify(sanitized)}\n\n`);
-                if (event.ev === 'stream_error') res.end(); // EventSource reconnects
-              } catch { /* disconnected */ }
-            }
-          };
-          const heartbeat = setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, 20_000);
-          let release = () => {};
-          const close = () => { clearInterval(heartbeat); release(); events.delete(close); };
-          events.add(close);
-          res.on('close', close);
-          release = await adapter.listen(id, safeEmit);
-          if (res.destroyed || res.writableEnded) close();
-          return;
-        }
-        if (method !== 'POST') throw bad('Method not allowed', 405);
-        const b = await bodyJson(req, op === 'send' ? MAX_SEND_BODY_BYTES : 16_384);
-        if (op === 'settings') {
-          const hasModel = Object.hasOwn(b, 'model');
-          const hasEffort = Object.hasOwn(b, 'effort');
-          if (!hasModel && !hasEffort) throw bad('Choose a model or reasoning effort');
-          if (hasModel && (typeof b.model !== 'string' || b.model.length < 1 || b.model.length > 300)) throw bad('Invalid model');
-          if (hasEffort && (typeof b.effort !== 'string' || b.effort.length < 1 || b.effort.length > 40)) throw bad('Invalid reasoning effort');
-          if (hasModel) {
-            if (typeof adapter.setModel !== 'function') throw bad('Model switching is not supported by this JCode bridge.', 501);
-            await adapter.setModel(id, b.model);
-          }
-          if (hasEffort) {
-            if (typeof adapter.setEffort !== 'function') throw bad('Reasoning effort is not supported by this JCode bridge.', 501);
-            await adapter.setEffort(id, b.effort);
-          }
-          return json(res, 200, { ok: true });
-        }
-        if (op === 'send') {
-          if (typeof b.prompt !== 'string' || b.prompt.length > 15_000) throw bad('Prompt must be 0–15,000 characters');
-          const prepared = await prepareAttachments(session, b.attachments);
-          if (!b.prompt.trim() && !prepared.images.length && !prepared.files.length) throw bad('Add a message or attachment');
-          const notes = prepared.files.map((file) => `Attached file "${file.name}" is available at ${file.path}.`);
-          const content = [b.prompt.trim(), ...notes].filter(Boolean).join('\n\n') || 'Please inspect the attached image.';
-          try {
-            await adapter.send(id, content, prepared.images);
-          } catch (error) {
-            await Promise.all(prepared.files.map((file) => fsp.rm(file.absolutePath, { force: true }).catch(() => {})));
-            throw error;
-          }
-          return json(res, 200, { ok: true, files: prepared.files.map((file) => file.name) });
-        }
-        if (op === 'cancel') { await adapter.cancel(id); return json(res, 200, { ok: true }); }
-        if (op === 'decision') {
-          if (!['allow', 'deny'].includes(b.decision) || typeof b.request_id !== 'string' || b.request_id.length > 150) throw bad('Invalid decision');
-          await adapter.decision(id, b.request_id, b.decision);
-        } else if (op === 'rename') {
-          if (typeof b.title !== 'string' || b.title.trim().length < 1 || b.title.length > 100) throw bad('Title must be 1–100 characters');
-          await adapter.rename(id, b.title.trim());
-        } else throw bad('Unknown operation', 404);
-        return json(res, 200, { ok: true });
+        return await handleApi(req, res, url);
       }
       if (method !== 'GET' && method !== 'HEAD') throw bad('Method not allowed', 405);
-      // No user-controlled arbitrary file reads. Only a fixed public allowlist.
-      const publicFiles = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/sw.js': 'sw.js', '/manifest.json': 'manifest.json', '/icon.svg': 'icon.svg' };
-      const file = publicFiles[route];
+      const file = publicFiles.get(route);
       if (!file) throw bad('Not found', 404);
-      const bytes = await fsp.readFile(path.join(STATIC, file));
-      res.writeHead(200, { ...HEADERS, 'Content-Type': CONTENT_TYPES[path.extname(file)] });
-      if (method === 'HEAD') return res.end();
-      res.end(bytes);
+      const bytes = await fsp.readFile(file);
+      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES[path.extname(file)] });
+      res.end(method === 'HEAD' ? undefined : bytes);
     } catch (error) {
       if (res.headersSent) { if (!res.writableEnded) res.end(); return; }
       const status = Number.isInteger(error.status) ? error.status : 502;
-      // Avoid dumping local socket/credential paths into mobile UI.
+      // Avoid dumping local socket/credential paths into the mobile UI.
       json(res, status, { error: status === 502 ? 'JCode bridge is unavailable or incompatible. Check jcode api-bridge on your laptop.' : error.message });
     }
   }
+
   const server = http.createServer(handler);
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   server.headersTimeout = 10_000;
   server.keepAliveTimeout = 5_000;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
-  return { server, passFile, address: server.address(), close: () => new Promise((resolve) => {
-    removeEventListener();
-    for (const close of events) close();
-    Promise.resolve(adapter.close?.()).finally(() => server.close(resolve));
-  }) };
+  return {
+    server,
+    passFile,
+    address: server.address(),
+    close: () => new Promise((resolve) => {
+      removeEventListener();
+      for (const close of openStreams) close();
+      Promise.resolve(adapter.close?.()).finally(() => { server.close(resolve); server.closeAllConnections?.(); });
+    })
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

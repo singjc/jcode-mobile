@@ -12,16 +12,17 @@ JCode Mobile runs on the workstation that runs JCode. It connects to the existin
 
 ## What it does
 
-- Shows saved JCode sessions in a mobile-friendly dashboard.
-- Shows working, background, review, done, and reconnecting states.
-- Streams the open session without stopping the desktop client.
-- Renders common Markdown, code blocks, lists, quotes, links, and tables.
-- Sends prompts and file or image attachments.
-- Shows model, provider, account, effort, usage, and reported limits when the bridge provides them.
-- Supports model and reasoning-effort changes when the bridge supports them.
+- Lists every saved JCode session, including archived ones on request, with Open, Working, and Review filters.
+- Opens long conversations quickly: only the newest page is sent, and earlier pages load as you scroll up. Very large transcripts use a condensed view.
+- Folds thoughts, tool calls, and progress notes into one expandable "Worked" section per turn, so the final answer stays readable. Live turns stream into the same section.
+- Streams the open session without stopping the desktop client, and reconnects with backoff instead of looping.
+- Renders Markdown, code blocks with copy buttons, lists, quotes, links, and tables.
+- Sends prompts and file or image attachments. On phones, Enter inserts a new line and the send button sends (configurable in Settings).
+- Queues a message into a running turn, stops a turn, or drops queued messages.
+- Terminal commands from the `/` button, the ⋯ session menu, or by typing `/name`: model and effort, plan (todos), files and text search, compact, move tool to background, rename, fork, undo rewind, clear, archive or restore, copy session ID, and report an issue.
+- Shows model, provider, account, effort, and usage when the bridge provides them.
 - Handles tool approval requests with explicit allow or deny actions.
 - Offers optional browser notifications for permission requests and completed turns.
-- Provides a dark responsive interface for Android Chrome and desktop browsers.
 
 ## Requirements
 
@@ -151,7 +152,8 @@ The checksum proves that a file matches the published release. It does not prove
 ## Current limits
 
 - Notifications use the browser Web Push flow. Android Chrome can use the private HTTPS address directly. iPhone users should add the site to the Home Screen before enabling notifications.
-- Full-history paging is not implemented. The interface shows a bounded recent transcript.
+- Transcripts larger than 8 MB open in a condensed view (messages without tool details) for speed. Paging stops after the newest 4,000 messages.
+- Tool outputs are truncated to 12,000 characters and messages to 120,000 characters on the phone. The full text stays on the workstation.
 - Some activity, account, usage, and limit fields depend on the installed JCode bridge.
 - Browser push notifications are opt-in and depend on the local Mobile service remaining available.
 - The **Report an issue** action collects the latest bounded, redacted Mobile logs. Configure `JCODE_MOBILE_GITHUB_TOKEN` and `JCODE_MOBILE_GITHUB_REPOSITORY` to submit reports directly to GitHub, or leave them unset to save reports locally.

@@ -2,18 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101625">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0b0f19">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Private mobile dashboard for your local JCode sessions">
+  <meta name="description" content="Private mobile client for your local JCode sessions">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <title>JCode Mobile</title>
-  <script src="/app.js" defer></script>
+  <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-  <div id="endpoint-setup" class="login-shell">
+  <div id="endpoint-setup" class="login-shell hidden">
     <div class="login-panel">
       <div class="brand-symbol">J<span>›</span></div>
       <p class="eyebrow">PRIVATE WORKSPACE</p>
@@ -22,13 +22,13 @@
       <form id="endpoint-form">
         <label for="endpoint">Workstation address</label>
         <input id="endpoint" type="url" inputmode="url" autocomplete="url" required placeholder="https://your-workstation.example">
-        <button class="primary wide" type="submit">Continue <span>→</span></button>
-        <div class="endpoint-actions"><button id="endpoint-forget" class="secondary native-only hidden" type="button">Forget saved address</button></div>
+        <button class="primary wide" type="submit">Continue</button>
+        <div class="endpoint-actions"><button id="endpoint-forget" class="text-btn hidden" type="button">Forget saved address</button></div>
       </form>
       <div id="endpoint-error" class="error-text" role="alert"></div>
-      <p class="tiny muted">Use the HTTPS Tailscale address for the workstation running JCode Mobile.</p>
     </div>
   </div>
+
   <div id="login" class="login-shell hidden">
     <div class="login-panel">
       <div class="brand-symbol">J<span>›</span></div>
@@ -39,126 +39,180 @@
         <label for="password">Access password</label>
         <div class="password-field">
           <input id="password" type="password" required autocomplete="current-password" placeholder="Password from your workstation">
-          <button id="toggle-password" class="secondary password-toggle" type="button" aria-controls="password" aria-pressed="false">Show</button>
+          <button id="toggle-password" class="secondary" type="button" aria-controls="password" aria-pressed="false">Show</button>
         </div>
-        <button class="primary wide" type="submit">Unlock dashboard <span>→</span></button>
+        <button class="primary wide" type="submit">Unlock</button>
       </form>
-      <div class="endpoint-actions"><button id="login-endpoint-settings" class="secondary native-only hidden" type="button">Change workstation address</button></div>
+      <div class="endpoint-actions"><button id="login-endpoint-settings" class="text-btn native-only" type="button">Change workstation address</button></div>
       <div id="login-error" class="error-text" role="alert"></div>
-      <p class="tiny muted">Use the access password configured on your workstation.</p>
     </div>
   </div>
 
   <div id="app" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
-      <header class="side-top">
+      <header class="list-header">
         <div class="brand-mark">J<span>›</span></div>
-        <div class="brand-copy"><strong>JCode</strong><small>MOBILE</small></div>
-        <div class="side-actions"><button class="icon-btn web-only" id="notification-settings" title="Notification settings" aria-label="Notification settings" aria-haspopup="dialog">♢</button><button class="icon-btn side-settings" id="logout" title="Sign out" aria-label="Sign out">↪</button></div>
+        <div class="brand-copy">
+          <strong>JCode</strong>
+          <span class="connection"><i id="connection-dot" class="dot"></i><span id="connection-text">Connecting…</span></span>
+        </div>
+        <button id="refresh" class="icon-btn" type="button" title="Refresh" aria-label="Refresh sessions">↻</button>
+        <button id="open-settings" class="icon-btn" type="button" title="Settings" aria-label="Settings">⚙</button>
       </header>
-      <section class="machine-panel">
-        <div class="machine-icon">⌘</div>
-        <div class="machine-copy"><strong>Local workstation</strong><span><i id="connection-dot" class="dot dot-neutral"></i><span id="connection-text">Connecting…</span></span></div>
-        <div class="machine-actions"><button id="endpoint-settings" class="icon-btn native-only hidden" title="Change workstation address" aria-label="Change workstation address">⚙</button><button id="refresh" class="icon-btn" title="Refresh session list" aria-label="Refresh sessions">↻</button></div>
-      </section>
-      <section class="stat-strip" aria-label="Session summary">
-        <div><strong id="stat-total">—</strong><span>Saved</span></div>
-        <div><strong id="stat-connected">—</strong><span>Connected</span></div>
-        <div><strong id="stat-running">—</strong><span>Working</span></div>
-        <div><strong id="stat-other">—</strong><span>Review</span></div>
-      </section>
-      <div class="section-head"><h2>Sessions</h2><button id="new-session" title="New session" aria-label="Create a new session" class="plus-btn">+</button></div>
-      <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Filter projects and sessions" aria-label="Filter sessions"></label>
-      <div class="filter-heading"><span>Show</span><span id="filter-summary" class="muted">All saved sessions</span></div>
-      <div id="session-filters" class="session-filters" role="group" aria-label="Filter sessions">
-        <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All</button>
-        <button type="button" class="filter-btn" data-filter="connected" aria-pressed="false">Connected</button>
-        <button type="button" class="filter-btn" data-filter="running" aria-pressed="false">Working</button>
-        <button type="button" class="filter-btn" data-filter="approval" aria-pressed="false">Review</button>
+      <div class="list-tools">
+        <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search sessions" aria-label="Search sessions" autocomplete="off"></label>
+        <div id="session-filters" class="chips" role="group" aria-label="Filter sessions">
+          <button type="button" class="chip active" data-filter="all" aria-pressed="true">All <b id="count-all">–</b></button>
+          <button type="button" class="chip" data-filter="connected" aria-pressed="false">Open <b id="count-connected">–</b></button>
+          <button type="button" class="chip" data-filter="running" aria-pressed="false">Working <b id="count-running">–</b></button>
+          <button type="button" class="chip" data-filter="approval" aria-pressed="false">Review <b id="count-approval">–</b></button>
+        </div>
       </div>
-      <p id="presence-note" class="presence-note" aria-live="polite"></p>
       <nav id="session-list" class="session-list" aria-label="Sessions"></nav>
-      <div class="side-footer"><button id="report-issue" class="link-button" type="button">Report an issue</button><span>v0.1.8</span></div>
+      <button id="new-session" class="fab" type="button" aria-label="New session" title="New session">＋</button>
     </aside>
+
     <main class="main-view" id="main-view">
       <header class="chat-header">
-        <button class="icon-btn back-btn" id="back" aria-label="Return to sessions">‹</button>
-        <div class="chat-heading"><h1 id="session-title">Select a session</h1><p id="session-path">Choose a project from the list</p></div>
-        <span class="status-pill" id="session-status">Unknown</span>
-        <button class="icon-btn" id="rename" title="Rename session" aria-label="Rename session" disabled>✎</button>
+        <button class="icon-btn back-btn" id="back" type="button" aria-label="Back to sessions">‹</button>
+        <button class="chat-heading" id="session-heading" type="button" aria-label="Session details">
+          <span id="session-title">Select a session</span>
+          <small id="session-path">Choose a session from the list</small>
+        </button>
+        <span class="status-pill" id="session-status" hidden>Idle</span>
+        <button class="icon-btn" id="session-menu" type="button" aria-label="Session actions" aria-haspopup="dialog" disabled>⋯</button>
       </header>
-      <div id="activity-banner" class="activity-banner hidden" role="status" aria-live="polite"><span class="activity-dot" aria-hidden="true"></span><strong id="activity-text">Done</strong><span id="activity-detail">Waiting for a prompt</span></div>
-      <div class="transcript" id="transcript" aria-live="polite">
-        <div class="empty-state"><div class="empty-icon">⌘</div><h2>Pick up where you left off</h2><p>Choose a JCode session to review output and continue working.</p><span class="empty-tip">Your conversation will appear here</span></div>
+
+      <div class="transcript-wrap">
+        <div class="transcript" id="transcript" aria-live="polite">
+          <div class="empty-state"><div class="empty-icon">›_</div><h2>Pick up where you left off</h2><p>Choose a JCode session to continue working from your phone.</p></div>
+        </div>
+        <button id="jump-latest" class="jump-latest hidden" type="button" aria-label="Jump to latest">↓</button>
       </div>
+
       <div id="approvals" class="approval-area" aria-live="assertive"></div>
-      <form id="composer" class="composer disabled-composer">
+
+      <form id="composer" class="composer" autocomplete="off">
+        <div id="activity-line" class="activity-line hidden" role="status" aria-live="polite">
+          <span class="activity-dot" aria-hidden="true"></span><strong id="activity-text">Idle</strong><span id="activity-detail"></span>
+        </div>
+        <ul id="command-suggestions" class="command-suggestions hidden" role="listbox" aria-label="Commands"></ul>
         <div id="attachment-list" class="attachment-list" aria-live="polite"></div>
-          <textarea id="prompt" rows="1" placeholder="Message JCode…" aria-label="Message JCode" disabled></textarea>
-          <div class="composer-actions">
-            <div class="composer-controls">
-            <button id="usage-trigger" class="control-trigger hidden" type="button" aria-haspopup="dialog" aria-controls="usage-panel"><span>Usage</span><span id="usage-summary" class="muted">Choose a session</span></button>
-            <dialog id="usage-panel" class="control-dialog hidden" aria-labelledby="usage-dialog-title">
-              <div class="control-dialog-content">
-                <header class="control-dialog-header"><h2 id="usage-dialog-title">Model usage</h2><button id="usage-close" class="dialog-close" type="button" aria-label="Close model usage">×</button></header>
-                <div class="usage-grid">
-                  <div><span>Model</span><strong id="usage-model">Not available</strong></div>
-                  <div><span>Tokens observed</span><strong id="usage-tokens">Not available</strong></div>
-                  <div><span>Model routes</span><strong id="usage-routes">Not available</strong></div>
-                  <div><span>Tracked turns</span><strong id="usage-turns">Not available</strong></div>
-                  <div class="usage-wide"><span>Limits</span><strong id="usage-limits">Not reported by bridge</strong></div>
-                </div>
-              </div>
-            </dialog>
-            <button id="model-trigger" class="control-trigger hidden" type="button" aria-haspopup="dialog" aria-controls="model-controls"><span>Model</span><span id="model-controls-summary" class="muted">Choose a session</span></button>
-            <dialog id="model-controls" class="control-dialog hidden" aria-labelledby="model-dialog-title">
-              <div class="control-dialog-content">
-                <header class="control-dialog-header"><h2 id="model-dialog-title">Model and effort</h2><button id="model-close" class="dialog-close" type="button" aria-label="Close model settings">×</button></header>
-                <div class="model-controls-grid">
-                  <label class="model-search-field">Search models, providers, or accounts<input id="model-filter" type="search" placeholder="Filter available models" autocomplete="off" disabled></label>
-                  <label>Model / provider<select id="model-select" disabled><option value="">Not available</option></select></label>
-                  <label>Reasoning effort<select id="effort-select" disabled><option value="">Not available</option></select></label>
-                  <p id="model-controls-note" class="model-controls-note">Settings apply to the next turn.</p>
-                  <p id="model-account-note" class="model-account-note" aria-live="polite">Provider accounts are not reported yet.</p>
-                </div>
-              </div>
-            </dialog>
-            <label class="attach-button" for="file-upload" title="Attach images or files"><span aria-hidden="true">＋</span><span>Attach</span><input id="file-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,.pdf,.txt,.md,.json,.csv,.zip" multiple disabled></label>
-          </div>
-          <span class="composer-hint">Enter to send · Shift+Enter for a new line</span><div class="composer-buttons"><button id="stop" class="secondary" type="button" disabled>Stop</button><button id="send" class="primary" type="submit" disabled>Send ↗</button></div>
+        <textarea id="prompt" rows="1" placeholder="Message JCode" aria-label="Message JCode" enterkeyhint="enter" disabled></textarea>
+        <div class="composer-bar">
+          <label class="tool-btn" for="file-upload" title="Attach files" aria-label="Attach files">＋<input id="file-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,.pdf,.txt,.md,.json,.csv,.zip,.log,.py,.rs,.js,.ts" multiple disabled></label>
+          <button id="command-button" class="tool-btn" type="button" title="Commands" aria-label="Commands" disabled>/</button>
+          <button id="model-trigger" class="model-chip" type="button" aria-haspopup="dialog" disabled><span id="model-summary">Model</span></button>
+          <span class="spacer"></span>
+          <button id="stop" class="stop-btn hidden" type="button" aria-label="Stop JCode" title="Stop">■</button>
+          <button id="send" class="send-btn" type="submit" aria-label="Send" title="Send" disabled>↑</button>
         </div>
       </form>
       <div id="toast" class="toast hidden" role="status"></div>
     </main>
   </div>
-  <dialog id="report-dialog" class="control-dialog" aria-labelledby="report-dialog-title">
-    <div class="control-dialog-content">
-      <header class="control-dialog-header"><h2 id="report-dialog-title">Report an issue</h2><button id="report-close" class="dialog-close" type="button" aria-label="Close issue report">×</button></header>
-      <p class="muted">Describe what happened. Recent session metadata is attached automatically and sensitive values are removed before submission.</p>
-      <form id="report-form">
+
+  <!-- Generic action sheet: session menu, command list. -->
+  <dialog id="sheet-dialog" class="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="sheet-title">Actions</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="model-controls" class="sheet" aria-labelledby="model-dialog-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="model-dialog-title">Model and effort</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <div class="form-grid">
+        <label>Search models<input id="model-filter" type="search" placeholder="Filter by model, provider, or account" autocomplete="off"></label>
+        <label>Model<select id="model-select"><option value="">Loading…</option></select></label>
+        <label>Reasoning effort<select id="effort-select"><option value="">Loading…</option></select></label>
+        <p id="model-note" class="note">Changes apply to the next turn.</p>
+        <p id="model-accounts" class="note"></p>
+      </div>
+      <h3 class="sheet-subtitle">Usage</h3>
+      <div class="usage-grid">
+        <div><span>Model</span><strong id="usage-model">–</strong></div>
+        <div><span>Tokens observed</span><strong id="usage-tokens">–</strong></div>
+        <div><span>Routes</span><strong id="usage-routes">–</strong></div>
+        <div><span>Tracked turns</span><strong id="usage-turns">–</strong></div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="todos-dialog" class="sheet" aria-labelledby="todos-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="todos-title">Plan</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <div id="todos-body" class="todos-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="files-dialog" class="sheet tall" aria-labelledby="files-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><button id="files-back" class="icon-btn hidden" type="button" aria-label="Back to results">‹</button><h2 id="files-title">Files</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <form id="files-form" class="files-form">
+        <div class="segmented" role="group" aria-label="Search mode">
+          <button type="button" class="segment active" data-mode="files" aria-pressed="true">File names</button>
+          <button type="button" class="segment" data-mode="text" aria-pressed="false">Text</button>
+        </div>
+        <input id="files-query" type="search" placeholder="Search the project" autocomplete="off" aria-label="Search the project">
+      </form>
+      <div id="files-results" class="files-results"></div>
+      <div id="file-viewer" class="file-viewer hidden"><p id="file-meta" class="note"></p><pre id="file-content" class="file-content"></pre><button id="file-insert" class="secondary" type="button">Mention in prompt</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="settings-dialog" class="sheet" aria-labelledby="settings-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="settings-title">Settings</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <label class="toggle"><input id="pref-enter-sends" type="checkbox"><span><strong>Enter sends message</strong><small>Off: Enter adds a new line and the ↑ button sends. Recommended on phones.</small></span></label>
+      <label class="toggle"><input id="pref-expand-work" type="checkbox"><span><strong>Expand work details</strong><small>Show thoughts and tool steps open by default.</small></span></label>
+      <label class="toggle"><input id="pref-archived" type="checkbox"><span><strong>Show archived sessions</strong><small>Include sessions hidden from the default list.</small></span></label>
+      <div class="settings-group web-only">
+        <strong>Notifications</strong>
+        <p id="notification-status" class="note" role="status">Notifications are off.</p>
+        <button id="notification-toggle" class="secondary" type="button">Enable notifications</button>
+      </div>
+      <div class="settings-actions">
+        <button id="endpoint-settings" class="secondary native-only" type="button">Change workstation address</button>
+        <button id="report-issue" class="secondary" type="button">Report an issue</button>
+        <button id="logout" class="danger" type="button">Sign out</button>
+      </div>
+      <p class="note">JCode Mobile v<span id="app-version">0.2.0</span></p>
+    </div>
+  </dialog>
+
+  <dialog id="report-dialog" class="sheet" aria-labelledby="report-dialog-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="report-dialog-title">Report an issue</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <p class="note">Recent redacted logs are attached automatically.</p>
+      <form id="report-form" class="form-grid">
         <label>Summary<input id="report-title" required maxlength="120" placeholder="What went wrong?"></label>
-        <label>Details<textarea id="report-body" required maxlength="12000" rows="7" placeholder="Steps to reproduce, expected result, and what you saw"></textarea></label>
-        <label class="checkbox-label"><input id="report-include-session" type="checkbox" checked> Include the selected session ID with recent logs</label>
-        <div class="dialog-actions"><button id="report-cancel" class="secondary" type="button">Cancel</button><button class="primary" type="submit">Submit report</button></div>
-        <p id="report-status" class="error-text" role="status"></p>
+        <label>Details<textarea id="report-body" required maxlength="10000" rows="6" placeholder="Steps, expected result, and what you saw"></textarea></label>
+        <label class="checkbox-label"><input id="report-include-session" type="checkbox" checked> Include the open session ID</label>
+        <div class="dialog-actions"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" type="submit">Submit</button></div>
+        <p id="report-status" class="note" role="status"></p>
       </form>
     </div>
   </dialog>
 
-  <dialog id="new-dialog">
-    <form method="dialog" id="new-form" class="modal-form">
-      <h2>New JCode session</h2><p class="muted">Enter an existing absolute directory on your Linux workstation.</p>
-      <label for="new-path">Working directory</label>
-      <input id="new-path" placeholder="/home/you/Documents/github/project" required>
-      <div class="modal-actions"><button type="button" id="new-cancel" class="secondary">Cancel</button><button class="primary" type="submit" id="new-create">Create session</button></div>
+  <dialog id="new-dialog" class="sheet" aria-labelledby="new-title">
+    <form id="new-form" class="sheet-content">
+      <header class="sheet-header"><h2 id="new-title">New session</h2><button class="dialog-close" type="button" data-close aria-label="Close">×</button></header>
+      <div class="form-grid">
+        <label>Working directory<input id="new-path" placeholder="/home/you/Documents/github/project" required list="recent-dirs" autocomplete="off"></label>
+        <datalist id="recent-dirs"></datalist>
+        <div class="dialog-actions"><button type="button" class="secondary" data-close>Cancel</button><button class="primary" type="submit">Create</button></div>
+      </div>
     </form>
   </dialog>
-  <dialog id="notification-dialog" aria-labelledby="notification-dialog-title">
-    <form method="dialog" class="modal-form" id="notification-form">
-      <h2 id="notification-dialog-title">Notifications</h2>
-      <p class="muted">Choose whether JCode Mobile can notify you about updates. Notifications stay off until you enable them.</p>
-      <p id="notification-status" class="notification-status" role="status" aria-live="polite">Notifications are off.</p>
-      <div class="modal-actions"><button type="button" id="notification-close" class="secondary">Close</button><button type="button" id="notification-toggle" class="primary">Enable notifications</button></div>
+
+  <dialog id="ask-dialog" class="sheet" aria-labelledby="ask-title">
+    <form id="ask-form" class="sheet-content" method="dialog">
+      <header class="sheet-header"><h2 id="ask-title">Confirm</h2></header>
+      <p id="ask-message" class="note"></p>
+      <input id="ask-input" class="hidden" maxlength="100" autocomplete="off">
+      <div class="dialog-actions"><button id="ask-cancel" class="secondary" type="button">Cancel</button><button id="ask-ok" class="primary" type="submit">OK</button></div>
     </form>
   </dialog>
 </body>

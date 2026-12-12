@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '');
-const checks = ['/healthz', '/', '/app.js', '/style.css'];
+const checks = ['/healthz', '/', '/js/main.js', '/style.css'];
 
 for (const route of checks) {
   const response = await fetch(base + route, { signal: AbortSignal.timeout(5_000) });
