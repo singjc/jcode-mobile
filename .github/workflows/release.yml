@@ -116,7 +116,9 @@ jobs:
         run: npm ci
       - name: Confirm tag version
         run: |
-          test "${GITHUB_REF_NAME#v}" = "$(node -p \"JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version\")"
+          version=$(node -p "require('./package.json').version")
+          echo "tag=${GITHUB_REF_NAME#v} package=$version"
+          test "${GITHUB_REF_NAME#v}" = "$version"
       - name: Prepare Android project
         run: |
           npm run native:version
