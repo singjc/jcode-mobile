@@ -5,6 +5,12 @@ All notable user-facing changes are recorded here.
 ## Unreleased
 
 - Large sessions busy in a terminal now show their newest messages and a Working status. JCode's peek only reads the last snapshot, so the app also reads the session journal.
+- Security: requests through a proxy must come from a signed-in Tailscale user. Tailscale Funnel and other public proxies are refused. `JCODE_MOBILE_ALLOWED_USERS` restricts access to listed Tailscale accounts.
+- Security: wrong-password lockouts apply per Tailscale user, so someone else on the tailnet can no longer lock you out.
+- Security: a hand-set access password must be at least 16 characters.
+- Security: the Android app no longer includes its data or login cookie in cloud backups or device transfers.
+- The issue report dialog explains where reports go and warns that GitHub issues are public.
+- Added the MIT license.
 - Images now show in conversations: screenshots the agent looked at appear under its work, and images you send stay after the reply. Tap an image to view it full size. Images load separately, so pages stay small.
 - Conversations up to 160 MB are read directly from JCode's session files, which is faster and no longer reopens the session just to view it.
 - New app icon, splash screen, and in-app logo (the old logo clipped the ›).

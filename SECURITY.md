@@ -19,6 +19,8 @@ The in-app **Report an issue** action is for normal product bugs. It is not a se
 
 JCode Mobile is a local service for a workstation running JCode. The supported deployment boundary is a trusted private network, normally Tailscale Serve. Do not expose the service through a public reverse proxy or Tailscale Funnel without a separate security review.
 
+Requests that arrive through a proxy must carry a Tailscale Serve identity (`Tailscale-User-Login`), and can be restricted to listed accounts with `JCODE_MOBILE_ALLOWED_USERS`. Anonymous proxied traffic, such as Funnel, is refused.
+
 An authenticated user can view sessions and submit prompts to the JCode bridge. Because JCode may run tools on the workstation, access to the Mobile password must be treated as access to the workstation's JCode capabilities.
 
 ## Release security controls

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/server.mjs';
 
-async function fixture() {
+async function fixture({ env = {} } = {}) {
   const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-test-'));
   const called = [];
   const adapter = {
@@ -28,7 +28,7 @@ async function fixture() {
     rename: async (id, title) => called.push(['rename', id, title]),
     start: async (_ignored, p) => { called.push(['new', p]); return { session_id: 's-2' }; }
   };
-  const app = await createApp({ adapter, configHome, port: 0 });
+  const app = await createApp({ adapter, configHome, port: 0, env });
   const base = `http://127.0.0.1:${app.address.port}`;
   const password = (await readFile(app.passFile, 'utf8')).trim();
   const close = async () => { await app.close(); await rm(configHome, { recursive: true, force: true }); };
@@ -370,4 +370,47 @@ test('serves fixed static files without directory traversal', async () => {
     const file = await fetch(app.base + '/package.json'); assert.equal(file.status, 404);
     const badRoute = await fetch(app.base + '/src/server.mjs'); assert.equal(badRoute.status, 404);
   } finally { await app.close(); }
+});
+
+test('only identified tailnet users may connect through a proxy', async () => {
+  const app = await fixture({ env: { JCODE_MOBILE_ALLOWED_USERS: 'Owner@Example.com' } });
+  const get = (headers) => fetch(app.base + '/api/auth', { headers });
+  try {
+    assert.equal((await get({})).status, 200, 'direct loopback requests are allowed');
+    const funnel = await get({ 'X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Proto': 'https' });
+    assert.equal(funnel.status, 403, 'anonymous proxied requests (Funnel) are refused');
+    assert.match((await funnel.json()).error, /Tailscale Serve/);
+    assert.equal((await get({ 'X-Forwarded-For': '100.64.0.2', 'Tailscale-User-Login': 'stranger@example.com' })).status, 403);
+    assert.equal((await get({ 'X-Forwarded-For': '100.64.0.2', 'Tailscale-User-Login': 'owner@example.com' })).status, 200);
+    assert.equal((await fetch(app.base + '/healthz', { headers: { 'X-Forwarded-For': '203.0.113.9' } })).status, 403);
+  } finally { await app.close(); }
+});
+
+test('anonymous proxies can be allowed explicitly; any tailnet user passes without an allowlist', async () => {
+  const open = await fixture({ env: { JCODE_MOBILE_ALLOW_ANONYMOUS_PROXY: '1' } });
+  try { assert.equal((await fetch(open.base + '/api/auth', { headers: { 'X-Forwarded-For': '203.0.113.9' } })).status, 200); }
+  finally { await open.close(); }
+  const tailnet = await fixture();
+  try { assert.equal((await fetch(tailnet.base + '/api/auth', { headers: { 'X-Forwarded-For': '100.64.0.2', 'Tailscale-User-Login': 'anyone@example.com' } })).status, 200); }
+  finally { await tailnet.close(); }
+});
+
+test('login lockout is per tailnet user, not shared by every proxied request', async () => {
+  const app = await fixture();
+  const attempt = (user, password = 'wrong-password') => fetch(app.base + '/api/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: app.base, 'X-Forwarded-For': '100.64.0.2', 'Tailscale-User-Login': user }, body: JSON.stringify({ password })
+  });
+  try {
+    for (let i = 0; i < 6; i++) assert.equal((await attempt('attacker@example.com')).status, 401);
+    assert.equal((await attempt('attacker@example.com')).status, 429);
+    assert.equal((await attempt('owner@example.com', app.password)).status, 200, 'the owner is not locked out by someone else');
+  } finally { await app.close(); }
+});
+
+test('refuses a short hand-set access password', async () => {
+  const configHome = await mkdtemp(path.join(os.tmpdir(), 'jcode-mobile-test-'));
+  try {
+    await writeFile(path.join(configHome, 'password'), 'short-pass\n', { mode: 0o600 });
+    await assert.rejects(createApp({ adapter: {}, configHome, port: 0 }), /at least 16 characters/);
+  } finally { await rm(configHome, { recursive: true, force: true }); }
 });

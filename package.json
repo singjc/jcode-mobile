@@ -2,6 +2,7 @@
   "name": "jcode-mobile-local",
   "version": "0.1.8",
   "private": true,
+  "license": "MIT",
   "files": [
     "bin",
     "public",

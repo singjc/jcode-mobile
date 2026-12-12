@@ -25,6 +25,8 @@ const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 const VAPID_SUBJECT = 'https://github.com/1jehuang/jcode-mobile';
 const STREAM_FIELDS = ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'task_id', 'label', 'summary', 'message', 'call_id', 'output', 'error', 'exit_code', 'reason', 'stop_reason'];
 
+const MIN_PASSWORD_LENGTH = 16;
+
 const sha = (value) => createHash('sha256').update(value).digest();
 const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
 
@@ -41,6 +43,29 @@ async function staticRoutes() {
   await walk(STATIC, '');
   routes.set('/', path.join(STATIC, 'index.html'));
   return routes;
+}
+
+const header = (req, name) => (typeof req.headers[name] === 'string' ? req.headers[name].trim() : '');
+
+/**
+ * Who is connecting. Tailscale Serve adds Tailscale-User-Login for tailnet users and strips any
+ * client-supplied copy. Funnel and other reverse proxies do not set it.
+ */
+function clientIdentity(req) {
+  const login = header(req, 'tailscale-user-login').toLowerCase();
+  const proxied = ['x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host', 'forwarded'].some((name) => header(req, name));
+  return { login, proxied, key: login || header(req, 'x-forwarded-for').split(',')[0].trim() || req.socket.remoteAddress || '' };
+}
+
+/**
+ * Reject proxied requests that are not from an identified tailnet user (Funnel, public proxies),
+ * and, when an allowlist is configured, tailnet users not on it. Direct loopback requests pass.
+ */
+export function accessDenied(identity, { allowedUsers, allowAnonymousProxy }) {
+  if (!identity.proxied && !identity.login) return null;
+  if (!identity.login) return allowAnonymousProxy ? null : 'This server only accepts Tailscale Serve connections from signed-in tailnet users.';
+  if (allowedUsers.size && !allowedUsers.has(identity.login)) return 'Your Tailscale account is not allowed to use this JCode Mobile server.';
+  return null;
 }
 
 /** Fixed-window per-client counter, bounded so it cannot grow without limit. */
@@ -70,8 +95,13 @@ function stringField(body, name, { min = 1, max, label = name }) {
   return value.trim();
 }
 
-export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1' } = {}) {
+export async function createApp({ adapter = new JcodeAdapter(), configHome = path.join(os.homedir(), '.config', 'jcode-mobile'), port = 4173, host = '127.0.0.1', env = process.env } = {}) {
   const { password, passFile } = await loadPassword(configHome);
+  if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`The access password in ${passFile} must be at least ${MIN_PASSWORD_LENGTH} characters. Delete the file to generate a strong one.`);
+  const accessPolicy = {
+    allowedUsers: new Set(String(env.JCODE_MOBILE_ALLOWED_USERS || '').split(',').map((user) => user.trim().toLowerCase()).filter(Boolean)),
+    allowAnonymousProxy: env.JCODE_MOBILE_ALLOW_ANONYMOUS_PROXY === '1'
+  };
   const logins = await loadLoginSessions(configHome);
   const push = await loadPushState(configHome);
   webPush.setVapidDetails(VAPID_SUBJECT, push.keys.publicKey, push.keys.privateKey);
@@ -259,7 +289,8 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
   }
 
   async function login(req, res, nativeOrigin) {
-    const ip = req.socket.remoteAddress || '';
+    // Behind Tailscale Serve every socket is loopback, so lock out per tailnet user instead.
+    const ip = clientIdentity(req).key;
     if (loginFailures.size > MAX_TRACKED_CLIENTS) {
       for (const [key, value] of loginFailures) if (Date.now() >= value.after) loginFailures.delete(key);
       while (loginFailures.size > MAX_TRACKED_CLIENTS) loginFailures.delete(loginFailures.keys().next().value);
@@ -283,7 +314,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
     const title = stringField(body, 'title', { min: 3, max: 160, label: 'Title' });
     const description = stringField(body, 'description', { min: 10, max: 10_000, label: 'Description' });
     if (body.session_id !== undefined && (typeof body.session_id !== 'string' || !ID_PATTERN.test(body.session_id))) throw bad('Invalid session ID');
-    if (!allowReport(req.socket.remoteAddress || '')) throw bad('Too many issue reports. Retry later.', 429);
+    if (!allowReport(clientIdentity(req).key)) throw bad('Too many issue reports. Retry later.', 429);
     const selectedSession = body.session_id ? `\nSelected session: ${body.session_id}` : '';
     const diagnostics = `${await collectDiagnostics(configHome)}${selectedSession}`.slice(0, 50_000);
     return json(res, 201, await submitIssueReport({ configHome, title, description, diagnostics }));
@@ -355,6 +386,8 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
         if (req.headers['x-forwarded-proto'] === 'https' && typeof req.headers['x-forwarded-host'] === 'string') allowedHosts.push(req.headers['x-forwarded-host']);
         if (!originHost || !allowedHosts.includes(originHost)) throw bad('Cross-origin request denied', 403);
       }
+      const denied = accessDenied(clientIdentity(req), accessPolicy);
+      if (denied) return json(res, 403, { error: denied });
       if ((route === '/healthz' || route === '/readyz') && (method === 'GET' || method === 'HEAD')) return json(res, 200, { ok: true, service: 'jcode-mobile' });
       const cookie = readCookie(req, COOKIE_NAME);
       const cookieHash = cookie && /^[A-Za-z0-9_-]{20,256}$/.test(cookie) ? sha(cookie).toString('hex') : null;

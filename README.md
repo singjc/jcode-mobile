@@ -64,6 +64,17 @@ If the private address is not configured, the command prints the safe setup comm
 
 The service creates a local access password when needed. Use the password shown by your local JCode Mobile setup. Do not place passwords in the repository.
 
+## Security and access
+
+JCode Mobile can run prompts, and therefore tools, on your computer. Treat access to it like SSH access.
+
+- The server listens on `127.0.0.1` only. Reach it from your phone with **Tailscale Serve** (`tailscale serve --bg 4173`), never Tailscale Funnel or a public reverse proxy.
+- Proxied requests must carry a Tailscale identity. Tailscale Serve adds the signed-in user's login and removes forged copies. Funnel and other proxies do not, so those requests are refused with 403.
+- Limit access to specific Tailscale accounts with `JCODE_MOBILE_ALLOWED_USERS=you@example.com,other@example.com`. Without it, any signed-in user on your tailnet who knows the password can sign in.
+- The access password is 192 random bits stored in `~/.config/jcode-mobile/password` (mode 600). A hand-set password must be at least 16 characters. Six wrong attempts lock that Tailscale user out for 15 minutes without locking out anyone else.
+- `JCODE_MOBILE_ALLOW_ANONYMOUS_PROXY=1` disables the identity check for a non-Tailscale proxy you secure yourself. Do not use it with a public address.
+- The Android app excludes its data, including the login cookie, from cloud backup and device transfer.
+
 ## Service commands
 
 ```bash
@@ -152,11 +163,11 @@ The checksum proves that a file matches the published release. It does not prove
 ## Current limits
 
 - Notifications use the browser Web Push flow. Android Chrome can use the private HTTPS address directly. iPhone users should add the site to the Home Screen before enabling notifications.
-- Transcripts larger than 8 MB open in a condensed view (messages without tool details) for speed. Paging stops after the newest 4,000 messages.
+- Conversations up to 160 MB are read from JCode's session files with full detail and images. Larger ones open in a condensed view (messages without tool details). Paging stops after the newest 4,000 messages.
 - Tool outputs are truncated to 12,000 characters and messages to 120,000 characters on the phone. The full text stays on the workstation.
 - Some activity, account, usage, and limit fields depend on the installed JCode bridge.
-- Browser push notifications are opt-in and depend on the local Mobile service remaining available.
-- The **Report an issue** action collects the latest bounded, redacted Mobile logs. Configure `JCODE_MOBILE_GITHUB_TOKEN` and `JCODE_MOBILE_GITHUB_REPOSITORY` to submit reports directly to GitHub, or leave them unset to save reports locally.
+- Browser push notifications are opt-in and depend on the local Mobile service remaining available. Native push delivery is intentionally not part of the supported app.
+- The **Report an issue** action collects the latest bounded, redacted Mobile logs and saves the report locally. If you set `JCODE_MOBILE_GITHUB_TOKEN` and `JCODE_MOBILE_GITHUB_REPOSITORY`, reports become GitHub issues, which are public on a public repository.
 - On some mobile browsers, notifications may require installing JCode Mobile as a home-screen app.
 - Physical Android and iPhone test runners are separate from the container-based CI suite.
 - JCode Mobile is not a hosted service and does not add cloud inference.
@@ -167,6 +178,9 @@ The checksum proves that a file matches the published release. It does not prove
 - [Physical device release checklist](docs/device-release-checklist.md)
 - [Security review](docs/security-review.md)
 - [Staged rollout plan](docs/staged-rollout.md)
-- Browser Web Push is supported through the private HTTPS workstation address. Native push delivery is intentionally not part of the supported app.
 - [Changelog](CHANGELOG.md)
 - [Release cycle](docs/release-cycle.md)
+
+## License
+
+[MIT](LICENSE)
