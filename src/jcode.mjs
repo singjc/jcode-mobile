@@ -1,7 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
-import { MAX_DEPTH, pageFromFull, pageFromPeek } from './history.mjs';
-import { readJournal } from './journal.mjs';
+import { MAX_DEPTH, compactMessage, findHistoryImage, pageFromFull, pageFromPeek } from './history.mjs';
+import { readJournal, readSnapshot, snapshotKey } from './journal.mjs';
 
 const execFile = promisify(execFileCallback);
 
@@ -18,6 +18,10 @@ const WATCH_RETRY_MS = 60_000;
 // takes seconds and hundreds of MB for long sessions. Above this transcript
 // size the condensed `peek_session` view is used instead.
 const FULL_HISTORY_MAX_BYTES = 8 * 1024 * 1024;
+// Snapshots up to this size are parsed directly from ~/.jcode/sessions
+// (about 0.6 s and a few hundred MB of transient memory at the limit).
+const LOCAL_HISTORY_MAX_BYTES = 160 * 1024 * 1024;
+const SNAPSHOT_CACHE_ENTRIES = 2;
 const HISTORY_CACHE_MS = 30_000;
 const HISTORY_CACHE_ENTRIES = 4;
 // Session lookup covers far more than the visible list so older sessions
@@ -31,6 +35,8 @@ const unsupported = () => Object.assign(new Error('This JCode bridge does not su
 export class JcodeAdapter {
   constructor({ connect, maxWatched, sessionsDir } = {}) {
     this.sessionsDir = sessionsDir;
+    this.snapshotCache = new Map();
+    this.snapshotParse = Promise.resolve();
     this.canUseUsageCommand = !connect;
     this.connectFn = connect ?? (async () => {
       const { JcodeClient } = await import('@1jehuang/jcode-sdk');
@@ -476,7 +482,31 @@ export class JcodeAdapter {
     });
   }
   history(id, limit = 120) { return this.call('peekSession', id, limit); }
-  readJournal(id) { return readJournal(id, this.sessionsDir ? { dir: this.sessionsDir } : undefined); }
+  readJournal(id, options = {}) { return readJournal(id, { ...(this.sessionsDir ? { dir: this.sessionsDir } : {}), ...options }); }
+  async historyImage(id, m, k) {
+    const local = await this.localHistory(id).catch(() => null);
+    return local ? findHistoryImage(local, m, k) : null;
+  }
+  /** Snapshot (cached by mtime and size) continued by the journal. */
+  async localHistory(id) {
+    const dir = this.sessionsDir ? { dir: this.sessionsDir } : {};
+    const key = await snapshotKey(id, dir);
+    if (!key) return null;
+    let snapshot = this.snapshotCache.get(id);
+    if (snapshot?.key !== key) {
+      // One parse at a time bounds peak memory.
+      const parse = this.snapshotParse.then(() => readSnapshot(id, { ...dir, maxBytes: LOCAL_HISTORY_MAX_BYTES }));
+      this.snapshotParse = parse.catch(() => {});
+      const parsed = await parse;
+      if (!parsed) return null;
+      snapshot = { key: parsed.key, messages: parsed.messages.map(compactMessage), images: parsed.images };
+      this.snapshotCache.delete(id);
+      this.snapshotCache.set(id, snapshot);
+      while (this.snapshotCache.size > SNAPSHOT_CACHE_ENTRIES) this.snapshotCache.delete(this.snapshotCache.keys().next().value);
+    }
+    const journal = await this.readJournal(id, { seed: snapshot }).catch(() => null);
+    return journal ? { messages: journal.messages, images: journal.images } : snapshot;
+  }
   /**
    * One page of transcript, newest last. Small transcripts use the full
    * history (tools, images, turn boundaries); large ones use peek so opening
@@ -484,6 +514,12 @@ export class JcodeAdapter {
    */
   async historyPage(id, { limit = 60, before = 0, session } = {}) {
     const bytes = Number(session?.transcript_bytes);
+    // Prefer JCode's own files: no attachment (so the session is not reopened),
+    // and they include the journal and inline images.
+    if (!Number.isFinite(bytes) || bytes <= LOCAL_HISTORY_MAX_BYTES) {
+      const local = await this.localHistory(id).catch(() => null);
+      if (local) return { ...pageFromFull(local, { limit, before, imageRefs: true }), mode: 'full' };
+    }
     if (!Number.isFinite(bytes) || bytes <= FULL_HISTORY_MAX_BYTES) {
       try {
         // Older pages reuse the snapshot of an unchanged transcript; the newest page is always fresh.
@@ -498,7 +534,7 @@ export class JcodeAdapter {
       this.history(id, Math.min(limit + before, MAX_DEPTH)),
       this.readJournal(id).catch(() => null)
     ]);
-    return { ...pageFromPeek(peeked, { limit, before }, journal?.messages), mode: 'condensed' };
+    return { ...pageFromPeek(peeked, { limit, before }, journal?.messages, journal?.images), mode: 'condensed' };
   }
   async fullHistory(id, cacheKey, { reuse = true } = {}) {
     const cached = this.historyCache.get(id);

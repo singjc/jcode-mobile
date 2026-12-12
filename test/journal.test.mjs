@@ -56,3 +56,29 @@ test('pageFromPeek appends journal messages after the snapshot', () => {
   const older = pageFromPeek(snapshot, { limit: 3, before: 3 }, journal);
   assert.deepEqual(older.messages.map((message) => message.content), ['s1', 's2', 's3']);
 });
+
+test('images anchor to the tool that produced them or to the user who sent them', async () => {
+  const { convertMessages } = await import('../src/journal.mjs');
+  const { pageFromFull, findHistoryImage } = await import('../src/history.mjs');
+  const png = { type: 'image', media_type: 'image/png', data: 'AAAA' };
+  const snapshot = convertMessages([
+    { role: 'assistant', content: [toolUse('t1', 'read', { file_path: '/tmp/shot.png' })] }
+  ]);
+  assert.equal(snapshot.messages[0].running, true);
+  // The result arrives in the journal, after the snapshot was written.
+  const history = convertMessages([
+    { role: 'user', content: [toolResult('t1', 'Image: /tmp/shot.png'), png, { type: 'text', text: '[Attached image associated with the preceding tool result: /tmp/shot.png]' }] },
+    { role: 'user', content: [{ ...png, data: 'BBBB' }, { type: 'text', text: 'Look at this' }] },
+    { role: 'user', content: [{ ...png, data: 'CCCC' }] }
+  ], snapshot);
+  assert.equal(snapshot.messages[0].running, true, 'seed is not mutated');
+  assert.deepEqual(history.messages.map((message) => message.role), ['tool', 'user', 'user']);
+  assert.equal(history.messages[0].running, undefined);
+  assert.equal(history.messages[0].content, 'Image: /tmp/shot.png');
+  assert.deepEqual(history.images.map((image) => [image.history_message_index, image.data]), [[0, 'AAAA'], [1, 'BBBB'], [2, 'CCCC']]);
+
+  const page = pageFromFull(history, { limit: 2, imageRefs: true });
+  assert.deepEqual(page.images.map((image) => [image.history_message_index, image.ref.m, image.ref.k, image.data]), [[0, 1, 0, undefined], [1, 2, 0, undefined]]);
+  assert.equal(findHistoryImage(history, 1, 0).data, 'BBBB');
+  assert.equal(findHistoryImage(history, 1, 1), null);
+});

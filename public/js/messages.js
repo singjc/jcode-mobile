@@ -9,6 +9,7 @@ const SYSTEM_USER_PATTERNS = [
   /^\s*⚠\s*File activity/i,
   /^\s*\[(?:swarm|system|background)[^\]]*\]/i,
   /^\s*DM from [\w.-]+:/i,
+  /^\s*\[Attached image associated with the preceding tool result/i,
   /^\s*(?:Auto-poking|Continuing after|Resuming after)\b/i
 ];
 

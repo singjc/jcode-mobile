@@ -226,11 +226,21 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
     if (res.destroyed || res.writableEnded) close();
   }
 
+  async function sendHistoryImage(res, { id, url }) {
+    requireMethod(adapter, 'historyImage');
+    const image = await adapter.historyImage(id, intParam(url, 'm', { min: 0, max: 50_000_000, fallback: 0 }), intParam(url, 'k', { min: 0, max: 1000, fallback: 0 }));
+    if (!image) throw bad('Image not found', 404);
+    const bytes = Buffer.from(image.data, 'base64');
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': image.media_type, 'Content-Length': bytes.length, 'Cache-Control': 'private, max-age=3600' });
+    res.end(bytes);
+  }
+
   async function handleSession(req, res, url, id, op) {
     const session = await findSession(id);
     const context = { id, session, url };
     if (req.method === 'GET') {
       if (op === 'stream') return streamSession(req, res, id);
+      if (op === 'image') return sendHistoryImage(res, context);
       const query = sessionQueries[op];
       if (!query) throw bad('Unknown API route', 404);
       return json(res, 200, await query(context));

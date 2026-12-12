@@ -5,6 +5,8 @@ All notable user-facing changes are recorded here.
 ## Unreleased
 
 - Large sessions busy in a terminal now show their newest messages and a Working status. JCode's peek only reads the last snapshot, so the app also reads the session journal.
+- Images now show in conversations: screenshots the agent looked at appear under its work, and images you send stay after the reply. Tap an image to view it full size. Images load separately, so pages stay small.
+- Conversations up to 160 MB are read directly from JCode's session files, which is faster and no longer reopens the session just to view it.
 - New app icon, splash screen, and in-app logo (the old logo clipped the ›).
 - Long attachment names no longer widen the message box.
 - Rebuilt the interface: ChatGPT-style transcript with a collapsible "Worked" section per turn, bottom-sheet dialogs, and a cleaner composer.

@@ -1,6 +1,6 @@
 // Conversation view: paged history, grouped activity, live streaming turn.
 import { $, el, toast, frameThrottle } from './dom.js';
-import { sessionGet, sessionPost, eventSource } from './api.js';
+import { sessionGet, sessionPost, sessionPath, eventSource, requestBlob } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { groupTranscript, summarizeSteps, stepTitle, parseThought } from './messages.js';
 import { prefs, findSession, sessionLabel, sessionStatus, STATUS_LABELS, isConnected } from './state.js';
@@ -93,12 +93,40 @@ export function renderHeader() {
 
 // ---------- rendering ----------
 
+// Referenced images are fetched once per session and reused across re-renders.
+const imageUrls = new Map();
+function loadReferencedImage(img, ref) {
+  const id = chat.id;
+  const key = `${id}:${ref.m}:${ref.k}`;
+  if (!imageUrls.has(key)) {
+    imageUrls.set(key, requestBlob(`${sessionPath(id, 'image')}?m=${ref.m}&k=${ref.k}`).then((blob) => URL.createObjectURL(blob)));
+  }
+  imageUrls.get(key).then((url) => { img.src = url; }).catch(() => { imageUrls.delete(key); img.closest('figure')?.classList.add('image-failed'); });
+}
+function clearImageCache() {
+  for (const pending of imageUrls.values()) pending.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+  imageUrls.clear();
+}
+
+function openImageViewer(src, alt) {
+  const viewer = el('div', 'image-viewer');
+  const img = el('img');
+  img.src = src;
+  img.alt = alt;
+  viewer.append(img);
+  viewer.addEventListener('click', () => viewer.remove());
+  document.body.append(viewer);
+}
+
 function figure(image) {
   const type = String(image?.media_type || '').toLowerCase();
-  if (!IMAGE_TYPES.has(type) || typeof image.data !== 'string' || !image.data) return null;
+  const inline = typeof image?.data === 'string' && image.data;
+  if (!IMAGE_TYPES.has(type) || (!inline && !image?.ref)) return null;
   const node = el('figure', 'chat-figure');
   const img = el('img');
-  img.src = `data:${type};base64,${image.data}`;
+  if (inline) img.src = `data:${type};base64,${image.data}`;
+  else loadReferencedImage(img, image.ref);
+  img.addEventListener('click', () => { if (img.src) openImageViewer(img.src, img.alt); });
   img.alt = image.label || 'Attached image';
   img.loading = 'lazy';
   img.decoding = 'async';
@@ -109,8 +137,7 @@ function figure(image) {
 
 function userBlock(content, images = [], tag = '') {
   const node = el('article', 'msg msg-user');
-  const bubble = el('div', 'bubble', content);
-  node.append(bubble);
+  if (content) node.append(el('div', 'bubble', content));
   for (const image of images) { const fig = figure(image); if (fig) node.append(fig); }
   if (tag) node.append(el('span', 'msg-tag', tag));
   return node;
@@ -209,7 +236,16 @@ function renderTranscript({ preserve = 'bottom' } = {}) {
   for (const block of blocks) {
     if (block.type === 'user') fragment.append(userBlock(block.content, anchored.get(block.index)));
     else if (block.type === 'answer') fragment.append(answerBlock(block.content, anchored.get(block.index)));
-    else fragment.append(activityBlock(block.steps, block.key));
+    else {
+      fragment.append(activityBlock(block.steps, block.key));
+      // Images a tool produced (screenshots, previews) stay visible below the collapsed work.
+      const toolImages = block.steps.flatMap((step) => anchored.get(step.index) || []);
+      if (toolImages.length) {
+        const gallery = el('div', 'tool-images');
+        for (const image of toolImages) { const fig = figure(image); if (fig) gallery.append(fig); }
+        fragment.append(gallery);
+      }
+    }
   }
   for (const image of loose) { const fig = figure(image); if (fig) fragment.append(fig); }
   if (chat.live) fragment.append(liveNode());
@@ -537,6 +573,7 @@ function addApproval(event) {
 // ---------- public API ----------
 
 export function openChat(id) {
+  if (id !== chat.id) clearImageCache();
   closeStream();
   stopPolling();
   Object.assign(chat, { id, messages: [], images: [], hasMore: false, total: null, serverCount: 0, live: null, retryDelay: 0, streamState: 'idle', loadingOlder: false, info: null, reloadQueued: false });

@@ -50,6 +50,14 @@ export const sessionPath = (id, op) => `/api/sessions/${encodeURIComponent(id)}/
 export const sessionPost = (id, op, value) => post(sessionPath(id, op), value);
 export const sessionGet = (id, op, params) => request(`${sessionPath(id, op)}${params ? `?${new URLSearchParams(params)}` : ''}`);
 
+/** Binary GET (images) with the same credentials as `request`. */
+export async function requestBlob(route) {
+  const response = await fetch(apiRoute(route), { credentials: nativeApp ? 'include' : 'same-origin' });
+  if (response.status === 401) onUnauthorized();
+  if (!response.ok) throw Object.assign(new Error(`Request failed (${response.status})`), { status: response.status });
+  return response.blob();
+}
+
 export function eventSource(id) {
   return new EventSource(apiRoute(sessionPath(id, 'stream')), nativeApp ? { withCredentials: true } : undefined);
 }
