@@ -5,11 +5,25 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     groups:
+      # Capacitor packages must move together; one PR per major instead of four broken ones.
+      capacitor:
+        patterns: ['@capacitor/*']
       npm-minor:
         update-types: [minor, patch]
+        exclude-patterns: ['@capacitor/*']
+    ignore:
+      # Capacitor majors need a native project migration (Node, AGP, Gradle, Xcode); do them by hand.
+      - dependency-name: '@capacitor/*'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
   - package-ecosystem: gradle
     directory: /android
     schedule: { interval: monthly }
+    ignore:
+      # Gradle 9 requires AGP 9, which arrives with the Capacitor 9 migration.
+      - dependency-name: 'gradle-wrapper'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'com.android.tools.build:gradle'
+        update-types: ['version-update:semver-major']
