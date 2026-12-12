@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/singjc/jcode-mobile?display_name=tag&sort=semver&label=release)](https://github.com/singjc/jcode-mobile/releases)
 [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
-A private, mobile-first web client for existing JCode sessions.
+A phone client for [**JCode**](https://github.com/1jehuang/jcode), the open-source coding agent. Read, steer, and approve your JCode sessions from your phone, as a web app or an Android app.
 
-JCode Mobile runs on the workstation that runs JCode. It connects to the existing JCode bridge through the official JCode SDK. It does not start a second agent or copy session data to a hosted service.
+JCode Mobile runs on the workstation that runs JCode and is reached privately over Tailscale. It connects to the existing JCode bridge through the official JCode SDK. It does not start a second agent or copy session data to a hosted service.
 
-> **Status:** Private beta. Use it on a trusted private network while physical-device testing continues.
+> **Status:** Beta. Android builds are on the [releases page](https://github.com/singjc/jcode-mobile/releases/latest). Keep the service on a private Tailscale network (see [Security and access](#security-and-access)).
 
 ## What it does
 
@@ -26,7 +26,7 @@ JCode Mobile runs on the workstation that runs JCode. It connects to the existin
 
 ## Requirements
 
-- Linux workstation with JCode installed and signed in.
+- Linux workstation with [JCode](https://github.com/1jehuang/jcode) installed and signed in.
 - Node.js 22 or newer.
 - npm.
 - A JCode installation that provides `jcode api-bridge`.
@@ -183,4 +183,4 @@ The checksum proves that a file matches the published release. It does not prove
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). JCode Mobile is a community client for [JCode](https://github.com/1jehuang/jcode).
