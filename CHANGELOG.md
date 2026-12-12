@@ -5,6 +5,7 @@ All notable user-facing changes are recorded here.
 ## Unreleased
 
 - Large sessions busy in a terminal now show their newest messages and a Working status. JCode's peek only reads the last snapshot, so the app also reads the session journal.
+- New app icon, splash screen, and in-app logo (the old logo clipped the ›).
 - Long attachment names no longer widen the message box.
 - Rebuilt the interface: ChatGPT-style transcript with a collapsible "Worked" section per turn, bottom-sheet dialogs, and a cleaner composer.
 - Large sessions open fast: paged history with "load earlier", condensed view for very large transcripts, and no more reconnect loops.

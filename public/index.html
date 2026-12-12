@@ -8,6 +8,7 @@
   <meta name="description" content="Private mobile client for your local JCode sessions">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css">
   <title>JCode Mobile</title>
   <script type="module" src="/js/main.js"></script>
@@ -15,7 +16,7 @@
 <body>
   <div id="endpoint-setup" class="login-shell hidden">
     <div class="login-panel">
-      <div class="brand-symbol">J<span>›</span></div>
+      <img class="brand-symbol" src="/icon.svg" alt="" width="52" height="52">
       <p class="eyebrow">PRIVATE WORKSPACE</p>
       <h1>Connect your workstation</h1>
       <p class="muted">Enter the private HTTPS address for JCode Mobile on your workstation. This app connects directly over your private network.</p>
@@ -31,7 +32,7 @@
 
   <div id="login" class="login-shell hidden">
     <div class="login-panel">
-      <div class="brand-symbol">J<span>›</span></div>
+      <img class="brand-symbol" src="/icon.svg" alt="" width="52" height="52">
       <p class="eyebrow">PRIVATE WORKSPACE</p>
       <h1>JCode Mobile</h1>
       <p class="muted">Your coding sessions, wherever you are. Connect through your private Tailscale network.</p>
@@ -51,7 +52,7 @@
   <div id="app" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
       <header class="list-header">
-        <div class="brand-mark">J<span>›</span></div>
+        <img class="brand-mark" src="/icon.svg" alt="" width="34" height="34">
         <div class="brand-copy">
           <strong>JCode</strong>
           <span class="connection"><i id="connection-dot" class="dot"></i><span id="connection-text">Connecting…</span></span>
