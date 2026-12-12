@@ -2,7 +2,9 @@
 
 All notable user-facing changes are recorded here.
 
-## Unreleased
+## 0.1.8 - 2026-12-12
+
+First public release. Android ships as a signed APK; iPhone uses the web app from the Home Screen.
 
 - Large sessions busy in a terminal now show their newest messages and a Working status. JCode's peek only reads the last snapshot, so the app also reads the session journal.
 - Security: requests through a proxy must come from a signed-in Tailscale user. Tailscale Funnel and other public proxies are refused. `JCODE_MOBILE_ALLOWED_USERS` restricts access to listed Tailscale accounts.
@@ -29,9 +31,6 @@ All notable user-facing changes are recorded here.
 - Added credentialed native API support for the private HTTPS workstation endpoint.
 - Added optional browser push notifications for permission requests and completed turns.
 - Added release automation for downloadable Android alpha APKs.
-
-## 0.1.8 - 2026-11-21
-
 - Added safe Markdown rendering for assistant replies.
 - Grouped consecutive assistant messages into one response card.
 - Kept tool output separate from assistant responses.

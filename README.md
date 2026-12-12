@@ -117,9 +117,9 @@ npm run cap:android
 npm run cap:ios
 ```
 
-The native apps still require the workstation JCode Mobile service and bridge to be running. Alpha Android releases include an unsigned debug APK for private device testing. It is not a production-signed application, must not be used for public distribution, and may not be upgrade-compatible with a future signed application. Stable tags are blocked until the repository's production signing gate is explicitly enabled after a real signed-build review. iPhone distribution needs macOS, Xcode, and Apple distribution setup. Notifications are intentionally provided through the browser or installed web app, avoiding per-workstation Firebase or APNs setup.
+The native apps still require the workstation JCode Mobile service and bridge to be running. Stable releases include a signed Android APK. Alpha releases include an unsigned debug APK for testing; Android cannot upgrade between the two, so uninstall one before installing the other. There is no iOS app build yet (it needs Apple Developer Program signing). On iPhone, open the web app in Safari and use **Add to Home Screen**. Notifications are intentionally provided through the browser or installed web app, avoiding per-workstation Firebase or APNs setup.
 
-To install an Android test build, open the latest alpha release on the repository release page and download the APK asset. Android may ask you to allow installation from the browser or file manager used to open it. Alpha APKs are for private testing only.
+To install on Android, open the [latest release](https://github.com/singjc/jcode-mobile/releases/latest) and download `jcode-mobile-vX.Y.Z.apk`. Android may ask you to allow installation from the browser or file manager used to open it. Compare the file against `SHA256SUMS.txt` if you want to verify it. The signing certificate SHA-256 is `4f:a5:e0:7a:c7:f2:fb:41:68:a2:a8:c9:96:17:4e:0d:5b:f5:d2:10:d3:eb:91:ab:c8:a4:bf:ab:99:f5:b2:86`.
 
 JCode Mobile listens on localhost by default. For private access from a phone, use a private Tailscale network:
 
