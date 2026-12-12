@@ -187,8 +187,10 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
           if [[ -z "$IOS_CERTIFICATE_BASE64" || -z "$IOS_CERTIFICATE_PASSWORD" || -z "$IOS_PROVISIONING_PROFILE_BASE64" || -z "$IOS_KEYCHAIN_PASSWORD" || -z "$IOS_TEAM_ID" ]]; then
-            echo "iOS production signing secrets are not configured."
-            exit 1
+            echo "::warning::iOS signing secrets are not configured. Skipping the iOS build; the release will be Android-only."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "testflight=false" >> "$GITHUB_OUTPUT"
+            exit 0
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -303,7 +305,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find dist -type f -print0 | sort -z | xargs -0 sha256sum > dist/SHA256SUMS.txt
+          apk=$(find dist -name app-release.apk -print -quit)
+          aab=$(find dist -name app-release.aab -print -quit)
+          test -n "$apk" && mv "$apk" "dist/jcode-mobile-${GITHUB_REF_NAME}.apk"
+          test -n "$aab" && mv "$aab" "dist/jcode-mobile-${GITHUB_REF_NAME}.aab"
+          find dist -type d -empty -delete
+          (cd dist && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
           test -s dist/SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
