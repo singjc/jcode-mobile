@@ -25,6 +25,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - run: npm ci
       - run: npm run native:version && npx cap sync android
       - run: test -f android/settings.gradle
@@ -43,6 +44,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
       - run: npm ci
       - run: npm run native:version && npx cap sync android
       - name: Enable KVM
