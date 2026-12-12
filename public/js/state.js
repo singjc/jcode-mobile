@@ -3,7 +3,7 @@ const touchDevice = typeof matchMedia === 'function' && matchMedia('(pointer: co
 
 export const state = {
   sessions: [],
-  sessionLimit: 300,
+  sessionLimit: 100,
   showArchived: false,
   filter: 'all',
   active: null

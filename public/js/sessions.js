@@ -106,7 +106,7 @@ export function renderSessions() {
     const more = el('button', 'load-more', 'Load older sessions');
     more.type = 'button';
     more.addEventListener('click', async () => {
-      state.sessionLimit = Math.min(2000, state.sessionLimit + 300);
+      state.sessionLimit = Math.min(2000, state.sessionLimit + 200);
       more.disabled = true;
       await refreshSessions({ quiet: true });
     });

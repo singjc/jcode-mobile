@@ -22,7 +22,7 @@ test('connects to existing daemon and never launches an isolated SDK engine', as
   await adapter.send('abc', 'continue'); await adapter.cancel('abc');
   assert.equal(connections, 3);
   assert.deepEqual(calls, [
-    ['listSessions', { limit: 300 }], ['peekSession', 'abc', 9],
+    ['listSessions', { limit: 2000 }], ['peekSession', 'abc', 9],
     ['attachSession', 'abc'], ['sendMessage', 'abc', 'continue'], ['detachSession', 'abc'], ['close'],
     ['attachSession', 'abc'], ['cancel', 'abc'], ['detachSession', 'abc'], ['close']
   ]);
@@ -475,4 +475,15 @@ test('reconnecting a stream creates a fresh attachment without affecting other s
     [['attach', 'desktop-1'], ['return'], ['detach', 'desktop-1'], ['close']],
     [['attach', 'desktop-2'], ['return'], ['detach', 'desktop-2'], ['close']]
   ]);
+});
+
+test('lists the most recently active sessions, not the bridge\'s alphabetical first N', async () => {
+  const sessions = [
+    { session_id: 'session_ant_1', updated_at_ms: 1_000 },
+    { session_id: 'session_bee_2', updated_at_ms: 5_000 },
+    { session_id: 'session_cat_3', updated_at_ms: 2_000, last_active_at_ms: 9_000 },
+    { session_id: 'session_dog_4', updated_at_ms: 3_000 }
+  ];
+  const adapter = new JcodeAdapter({ connect: async () => ({ listSessions: async ({ limit }) => sessions.slice(0, limit) }) });
+  assert.deepEqual((await adapter.list({ limit: 2 })).map((session) => session.session_id), ['session_cat_3', 'session_bee_2']);
 });

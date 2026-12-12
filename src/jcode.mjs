@@ -23,6 +23,7 @@ const HISTORY_CACHE_ENTRIES = 4;
 // (and archived ones) can still be opened by ID.
 const CATALOG_LIMIT = 2000;
 const CATALOG_TTL_MS = 15_000;
+const recency = (session) => Math.max(Number(session?.updated_at_ms) || 0, Number(session?.last_active_at_ms) || 0);
 const unsupported = () => Object.assign(new Error('This JCode bridge does not support that action. Update jcode on your workstation.'), { status: 501 });
 
 /** Attach to the interactive daemon, never launch an isolated JCode instance. */
@@ -88,8 +89,12 @@ export class JcodeAdapter {
   }
   // JCode SessionInfo.user_connected reports an attached user client; status
   // describes agent activity. Neither should be inferred from the other.
-  list({ limit = 300, includeArchived = false } = {}) {
-    return this.call('listSessions', includeArchived ? { limit, includeArchived: true } : { limit });
+  // The bridge applies `limit` in session-ID (alphabetical) order, not by
+  // recency, so a small limit returns arbitrary old sessions. Fetch the whole
+  // catalog, then keep the most recently active ones.
+  async list({ limit = 300, includeArchived = false } = {}) {
+    const sessions = await this.call('listSessions', includeArchived ? { limit: CATALOG_LIMIT, includeArchived: true } : { limit: CATALOG_LIMIT });
+    return sessions.sort((a, b) => recency(b) - recency(a)).slice(0, limit);
   }
   /** Resolve any known session, including ones beyond the visible list. */
   async findSession(id) {

@@ -6,7 +6,7 @@ All notable user-facing changes are recorded here.
 
 - Rebuilt the interface: ChatGPT-style transcript with a collapsible "Worked" section per turn, bottom-sheet dialogs, and a cleaner composer.
 - Large sessions open fast: paged history with "load earlier", condensed view for very large transcripts, and no more reconnect loops.
-- Sessions outside the newest 300 (and archived sessions) can be opened.
+- The session list now shows the most recently active sessions first (the bridge returned an alphabetical slice, which surfaced old swarm workers), and sessions beyond it, including archived ones, can be opened.
 - Enter inserts a new line on phones; the send button sends. Configurable in Settings.
 - Added terminal commands: queue into a running turn, drop queued messages, compact, move tool to background, fork, clear, undo rewind, archive and restore, plan (todos), and file browsing and text search.
 - Improved release checks and service recovery.
