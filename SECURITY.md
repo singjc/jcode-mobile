@@ -27,7 +27,7 @@ An authenticated user can view sessions and submit prompts to the JCode bridge. 
 
 - Keep Android signing keys and Apple distribution credentials outside the repository.
 - Use protected GitHub environments and required reviewers for stable releases.
-- Keep the always-on npm audit job green. Enable CodeQL after the repository account has the required code-scanning entitlement.
+- Keep the always-on npm audit job and CodeQL analysis green. Dependabot alerts, security updates, secret scanning, and push protection are enabled on the repository.
 - Verify release checksums and review the generated SBOM.
 - Test upgrades from the previous signed build before staged rollout.
 - Rotate or revoke credentials immediately if they may have been exposed.
