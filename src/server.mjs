@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
+import { promisify } from 'node:util';
 import * as webPush from 'web-push';
 import { JcodeAdapter } from './jcode.mjs';
 import { collectDiagnostics, submitIssueReport } from './issue-report.mjs';
@@ -26,6 +28,30 @@ const VAPID_SUBJECT = 'https://github.com/1jehuang/jcode-mobile';
 const STREAM_FIELDS = ['text', 'name', 'tool_name', 'description', 'request_id', 'status', 'provider', 'model', 'reasoning_effort', 'task_id', 'label', 'summary', 'message', 'call_id', 'output', 'error', 'exit_code', 'reason', 'stop_reason'];
 
 const MIN_PASSWORD_LENGTH = 16;
+
+const brotli = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.svg', '.json']);
+
+/** Static files are fixed at startup, so each compressed variant is built once and kept in memory. */
+function staticCache() {
+  const cache = new Map();
+  const tags = new Map();
+  return async (file, acceptEncoding) => {
+    if (!tags.has(file)) tags.set(file, fsp.readFile(file).then((raw) => `"${createHash('sha256').update(raw).digest('base64url').slice(0, 22)}"`).catch((error) => { tags.delete(file); throw error; }));
+    const encoding = !COMPRESSIBLE.has(path.extname(file)) ? null : /\bbr\b/.test(acceptEncoding) ? 'br' : /\bgzip\b/.test(acceptEncoding) ? 'gzip' : null;
+    const key = `${encoding}:${file}`;
+    if (!cache.has(key)) {
+      cache.set(key, (async () => {
+        const bytes = await fsp.readFile(file);
+        if (encoding === 'br') return brotli(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 9 } });
+        if (encoding === 'gzip') return gzipAsync(bytes, { level: 9 });
+        return bytes;
+      })().catch((error) => { cache.delete(key); throw error; }));
+    }
+    return { encoding, etag: await tags.get(file), bytes: await cache.get(key) };
+  };
+}
 
 const sha = (value) => createHash('sha256').update(value).digest();
 const constantMatch = (a, b) => timingSafeEqual(sha(a), sha(b));
@@ -106,6 +132,7 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
   const push = await loadPushState(configHome);
   webPush.setVapidDetails(VAPID_SUBJECT, push.keys.publicKey, push.keys.privateKey);
   const publicFiles = await staticRoutes();
+  const readStatic = staticCache();
   const loginFailures = new Map();
   const allowReport = rateLimiter({ limit: MAX_ISSUE_REPORTS_PER_HOUR, windowMs: 60 * 60_000 });
   const openStreams = new Set();
@@ -407,8 +434,22 @@ export async function createApp({ adapter = new JcodeAdapter(), configHome = pat
       if (method !== 'GET' && method !== 'HEAD') throw bad('Method not allowed', 405);
       const file = publicFiles.get(route);
       if (!file) throw bad('Not found', 404);
-      const bytes = await fsp.readFile(file);
-      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': CONTENT_TYPES[path.extname(file)] });
+      const { encoding, etag, bytes } = await readStatic(file, String(req.headers['accept-encoding'] || ''));
+      const cacheControl = route.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-cache';
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { ...SECURITY_HEADERS, ETag: etag, Vary: 'Accept-Encoding', 'Cache-Control': cacheControl });
+        return res.end();
+      }
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': CONTENT_TYPES[path.extname(file)],
+        'Content-Length': bytes.length,
+        Vary: 'Accept-Encoding',
+        ETag: etag,
+        // Vendored libraries only change with a dependency update; app files revalidate every load.
+        'Cache-Control': cacheControl,
+        ...(encoding ? { 'Content-Encoding': encoding } : {})
+      });
       res.end(method === 'HEAD' ? undefined : bytes);
     } catch (error) {
       if (res.headersSent) { if (!res.writableEnded) res.end(); return; }

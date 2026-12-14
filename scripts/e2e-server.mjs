@@ -28,7 +28,12 @@ const adapter = {
       { role: 'user', content: 'Show the results' },
       { role: 'assistant', content: '**Checking the test results**' },
       { role: 'tool', content: 'all 44 tests passed', tool: { name: 'bash', detail: 'npm test' } },
-      { role: 'assistant', content: '# Results\n\n| Check | Result |\n| --- | --- |\n| Login | Passed |\n| Mobile layout | Passed |' }
+      { role: 'assistant', content: [
+        '# Results', '', '| Check | Result |', '| --- | --- |', '| Login | Passed |', '| Mobile layout | Passed |', '',
+        '```mermaid', 'flowchart TD', '  F[FASTA] --> E[Make target-decoy pairs<br/>digest + decoys]', '  E -->|predict| P[Predict RT, IM, MS2]:::new',
+        '  P --> SV{Survey each run}', '  SV --> OUT[Quantification + reports]', '  classDef new fill:#d4f7d4,stroke:#2a2;', '```', '',
+        '```mermaid', 'flowchart TD', '  A --> (((broken', '```'
+      ].join('\n') }
     ],
     images: []
   }),

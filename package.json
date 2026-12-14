@@ -1,6 +1,6 @@
 {
   "name": "jcode-mobile-local",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "license": "MIT",
   "files": [
@@ -22,6 +22,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "postinstall": "node scripts/vendor.mjs",
     "start": "node src/server.mjs",
     "up": "node scripts/launcher.mjs up",
     "status": "node scripts/launcher.mjs status",
@@ -35,7 +36,7 @@
     "cap:android": "npx cap open android",
     "cap:ios": "npx cap open ios",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check src/server.mjs && node --check src/jcode.mjs && for f in public/js/*.js; do node --check \"$f\" || exit 1; done && node --check public/sw.js && node --check scripts/launcher.mjs && node --check scripts/native-version.mjs && node --check scripts/generate-sbom.mjs && node --check scripts/smoke.mjs && node --check scripts/e2e-server.mjs && npm test"
+    "check": "node --check src/server.mjs && node --check src/jcode.mjs && for f in public/js/*.js; do node --check \"$f\" || exit 1; done && node --check public/sw.js && node --check scripts/launcher.mjs && node --check scripts/native-version.mjs && node --check scripts/generate-sbom.mjs && node --check scripts/smoke.mjs && node --check scripts/vendor.mjs && node --check scripts/e2e-server.mjs && npm test"
   },
   "dependencies": {
     "@1jehuang/jcode-sdk": "^1.2.0",
@@ -43,6 +44,7 @@
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
+    "mermaid": "^12.4.1",
     "web-push": "^4.0.0"
   },
   "devDependencies": {

@@ -15,6 +15,21 @@ export function button(label, className = 'secondary', onClick) {
   return node;
 }
 
+/** Full-screen image view. Large images (diagrams) keep their natural size and can be panned. */
+export function openImageViewer(src, alt, { width, height } = {}) {
+  const viewer = el('div', 'image-viewer');
+  const img = el('img');
+  img.src = src;
+  img.alt = alt;
+  if ((width && width > window.innerWidth) || (height && height > window.innerHeight)) {
+    viewer.classList.add('pannable');
+    img.style.width = `${Math.min(width, 2400)}px`;
+  }
+  viewer.append(img);
+  viewer.addEventListener('click', () => viewer.remove());
+  document.body.append(viewer);
+}
+
 let toastTimer;
 export function toast(message, { error = false } = {}) {
   const node = $('toast');

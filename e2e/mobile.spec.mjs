@@ -106,3 +106,31 @@ test('attachments and in-site back navigation work on touch layouts', async ({ p
   await expect(page.locator('#session-list')).toBeVisible();
   await expect(page.locator('#app')).not.toHaveClass(/in-chat/);
 });
+
+test('mermaid fences render as diagrams and keep the source copyable', async ({ page }) => {
+  await unlock(page);
+  await openSession(page);
+  const blocks = page.locator('.diagram-block');
+  await expect(blocks).toHaveCount(2);
+  const good = blocks.first();
+  const img = good.locator('.mermaid-diagram img');
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate((node) => node.naturalWidth)).toBeGreaterThan(50);
+  await expect(good.locator('pre.markdown-code')).toBeHidden();
+  await good.getByRole('button', { name: 'Code' }).click();
+  await expect(good.locator('pre.markdown-code')).toContainText('flowchart TD');
+  await expect(good.locator('.mermaid-diagram')).toBeHidden();
+  await good.getByRole('button', { name: 'Diagram' }).click();
+  await expect(img).toBeVisible();
+  await expect(good.getByRole('button', { name: 'Copy' })).toBeVisible();
+
+  const broken = blocks.nth(1);
+  await expect(broken).toHaveClass(/diagram-failed/);
+  await expect(broken.locator('pre.markdown-code')).toContainText('broken');
+  await expect(broken.locator('.code-head')).toContainText('could not render');
+
+  await img.click();
+  await expect(page.locator('.image-viewer img')).toBeVisible();
+  await page.locator('.image-viewer').click();
+  await expect(page.locator('.image-viewer')).toHaveCount(0);
+});

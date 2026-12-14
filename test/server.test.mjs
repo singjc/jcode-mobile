@@ -414,3 +414,22 @@ test('refuses a short hand-set access password', async () => {
     await assert.rejects(createApp({ adapter: {}, configHome, port: 0 }), /at least 16 characters/);
   } finally { await rm(configHome, { recursive: true, force: true }); }
 });
+
+test('static files are compressed, revalidated with ETags, and vendor files are cacheable', async () => {
+  const app = await fixture();
+  try {
+    const first = await fetch(app.base + '/js/main.js', { headers: { 'Accept-Encoding': 'br' } });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('content-encoding'), 'br');
+    assert.equal(first.headers.get('cache-control'), 'no-cache');
+    const etag = first.headers.get('etag');
+    assert.match(etag, /^"[\w-]+"$/);
+    assert.match(await first.text(), /import/);
+    const again = await fetch(app.base + '/js/main.js', { headers: { 'If-None-Match': etag } });
+    assert.equal(again.status, 304);
+    const vendor = await fetch(app.base + '/vendor/mermaid/mermaid.esm.min.mjs');
+    assert.equal(vendor.status, 200);
+    assert.match(vendor.headers.get('content-type'), /javascript/);
+    assert.match(vendor.headers.get('cache-control'), /max-age=/);
+  } finally { await app.close(); }
+});

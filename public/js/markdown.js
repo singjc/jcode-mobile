@@ -1,5 +1,6 @@
 // Safe Markdown subset rendered with DOM nodes only; no HTML string parsing.
 import { el } from './dom.js';
+import { diagramBlock } from './diagrams.js';
 
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\[[^\]\n]+\]\([^)\n]+\)|https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]|\*[^*\n]+\*|_[^_\n]+_)/g;
 
@@ -41,7 +42,7 @@ export function isTableSeparator(line) {
   return /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line) && line.includes('-');
 }
 
-function codeBlock(language, code) {
+function codeBlock(language, code, closed = true) {
   const wrap = el('div', 'code-block');
   const head = el('div', 'code-head');
   head.append(el('span', '', language || 'text'));
@@ -56,6 +57,8 @@ function codeBlock(language, code) {
   const pre = el('pre', 'markdown-code');
   pre.append(el('code', '', code));
   wrap.append(head, pre);
+  // An unclosed fence is still streaming in; draw it once the closing ``` arrives.
+  if (closed && /^mermaid$/i.test(language) && code.trim()) diagramBlock(code, { head, pre, wrap });
   return wrap;
 }
 
@@ -99,7 +102,7 @@ export function renderMarkdown(target, markdown) {
       const code = [];
       index++;
       while (index < lines.length && !close.test(lines[index])) code.push(lines[index++]);
-      target.append(codeBlock(fence[2], code.join('\n')));
+      target.append(codeBlock(fence[2], code.join('\n'), index < lines.length));
       continue;
     }
     if (line.includes('|') && lines[index + 1] && isTableSeparator(lines[index + 1])) {

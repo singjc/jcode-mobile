@@ -2,6 +2,11 @@
 
 All notable user-facing changes are recorded here.
 
+## 0.1.9 - 2026-12-14
+
+- Mermaid diagrams in replies now render as diagrams. **Code** shows the source, **Copy** still copies it, and tapping a diagram opens it full size. Tall diagrams show a readable preview. Diagrams that fail to parse fall back to the source.
+- The app loads faster: static files are compressed and revalidated instead of re-downloaded, and the diagram library loads only when a diagram appears.
+
 ## 0.1.8 - 2026-12-12
 
 First public release. Android ships as a signed APK; iPhone uses the web app from the Home Screen.

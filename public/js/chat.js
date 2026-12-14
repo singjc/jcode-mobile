@@ -1,5 +1,5 @@
 // Conversation view: paged history, grouped activity, live streaming turn.
-import { $, el, toast, frameThrottle } from './dom.js';
+import { $, el, toast, frameThrottle, openImageViewer } from './dom.js';
 import { sessionGet, sessionPost, sessionPath, eventSource, requestBlob } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { groupTranscript, summarizeSteps, stepTitle, parseThought } from './messages.js';
@@ -106,16 +106,6 @@ function loadReferencedImage(img, ref) {
 function clearImageCache() {
   for (const pending of imageUrls.values()) pending.then((url) => URL.revokeObjectURL(url)).catch(() => {});
   imageUrls.clear();
-}
-
-function openImageViewer(src, alt) {
-  const viewer = el('div', 'image-viewer');
-  const img = el('img');
-  img.src = src;
-  img.alt = alt;
-  viewer.append(img);
-  viewer.addEventListener('click', () => viewer.remove());
-  document.body.append(viewer);
 }
 
 function figure(image) {

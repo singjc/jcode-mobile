@@ -16,7 +16,7 @@ JCode Mobile runs on the workstation that runs JCode and is reached privately ov
 - Opens long conversations quickly: only the newest page is sent, and earlier pages load as you scroll up. Very large transcripts use a condensed view.
 - Folds thoughts, tool calls, and progress notes into one expandable "Worked" section per turn, so the final answer stays readable. Live turns stream into the same section.
 - Streams the open session without stopping the desktop client, and reconnects with backoff instead of looping.
-- Renders Markdown, code blocks with copy buttons, lists, quotes, links, and tables.
+- Renders Markdown, code blocks with copy buttons, lists, quotes, links, tables, and Mermaid diagrams (tap to enlarge, with the source one tap away).
 - Sends prompts and file or image attachments. On phones, Enter inserts a new line and the send button sends (configurable in Settings).
 - Queues a message into a running turn, stops a turn, or drops queued messages.
 - Terminal commands from the `/` button, the ⋯ session menu, or by typing `/name`: model and effort, plan (todos), files and text search, compact, move tool to background, rename, fork, undo rewind, clear, archive or restore, copy session ID, and report an issue.
