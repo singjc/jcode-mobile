@@ -1,5 +1,5 @@
 // Entry point: authentication, navigation, and wiring between views.
-import { $, toast } from './dom.js';
+import { $, toast, dismissImageViewer, closeImageViewerForHistory } from './dom.js';
 import { request, post, nativeApp, capacitorApp, storedEndpoint, saveEndpoint, forgetEndpoint, normalizeEndpoint, setUnauthorizedHandler } from './api.js';
 import { state, findSession } from './state.js';
 import { initSessions, refreshSessions, renderSessions } from './sessions.js';
@@ -74,6 +74,7 @@ function back() {
 }
 
 function nativeBack(event = {}) {
+  if (dismissImageViewer()) return;
   const openDialog = [...document.querySelectorAll('dialog[open]')].at(-1);
   if (openDialog) { openDialog.close(); return; }
   if (state.active || app.classList.contains('in-chat')) {
@@ -85,6 +86,8 @@ function nativeBack(event = {}) {
 }
 
 window.addEventListener('popstate', () => {
+  // Back from the image viewer lands on the same chat entry; only the overlay closes.
+  if (closeImageViewerForHistory() && history.state?.jcodeMobile === 'chat' && history.state.sessionId === state.active) return;
   if (history.state?.jcodeMobile === 'chat' && history.state.sessionId) void openSession(history.state.sessionId, { push: false });
   else showSessionList();
 });

@@ -2,6 +2,10 @@
 
 All notable user-facing changes are recorded here.
 
+## 0.1.10 - 2026-12-14
+
+- Swiping back (or pressing Back) while viewing an image or diagram now closes it and returns to the chat. Before, the image stayed on screen, and a second Back closed the app.
+
 ## 0.1.9 - 2026-12-14
 
 - Mermaid diagrams in replies now render as diagrams. **Code** shows the source, **Copy** still copies it, and tapping a diagram opens it full size. Tall diagrams show a readable preview. Diagrams that fail to parse fall back to the source.

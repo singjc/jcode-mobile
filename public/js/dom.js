@@ -26,8 +26,29 @@ export function openImageViewer(src, alt, { width, height } = {}) {
     img.style.width = `${Math.min(width, 2400)}px`;
   }
   viewer.append(img);
-  viewer.addEventListener('click', () => viewer.remove());
+  // The viewer gets its own history entry so swipe-back/Back closes it instead of leaving the chat.
+  if (history.state?.jcodeMobile) {
+    history.pushState({ ...history.state, overlay: 'image' }, '', location.href);
+    viewer.dataset.historyEntry = 'true';
+  }
+  viewer.addEventListener('click', () => dismissImageViewer());
   document.body.append(viewer);
+}
+
+/** Closes the viewer the way Back would. Returns false when no viewer is open. */
+export function dismissImageViewer() {
+  const viewer = document.querySelector('.image-viewer');
+  if (!viewer) return false;
+  if (viewer.dataset.historyEntry && history.state?.overlay === 'image') history.back();
+  else viewer.remove();
+  return true;
+}
+
+/** Called from popstate: removes a viewer whose history entry was just popped. */
+export function closeImageViewerForHistory() {
+  const viewers = document.querySelectorAll('.image-viewer');
+  for (const viewer of viewers) viewer.remove();
+  return viewers.length > 0;
 }
 
 let toastTimer;

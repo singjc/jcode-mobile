@@ -134,3 +134,25 @@ test('mermaid fences render as diagrams and keep the source copyable', async ({ 
   await page.locator('.image-viewer').click();
   await expect(page.locator('.image-viewer')).toHaveCount(0);
 });
+
+test('Back closes the image viewer and stays in the chat', async ({ page }) => {
+  await unlock(page);
+  await openSession(page);
+  const img = page.locator('.diagram-block').first().locator('.mermaid-diagram img');
+  await expect.poll(() => img.evaluate((node) => node.naturalWidth)).toBeGreaterThan(50);
+
+  await img.click();
+  await expect(page.locator('.image-viewer')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.image-viewer')).toHaveCount(0);
+  await expect(page.locator('#app')).toHaveClass(/in-chat/);
+  await expect(page.locator('#session-title')).toHaveText('Mobile E2E');
+
+  // Closing by tap must not leave an extra entry: one Back then returns to the list.
+  await img.click();
+  await page.locator('.image-viewer').click();
+  await expect(page.locator('.image-viewer')).toHaveCount(0);
+  await expect(page.locator('#app')).toHaveClass(/in-chat/);
+  await page.goBack();
+  await expect(page.locator('#app')).not.toHaveClass(/in-chat/);
+});
