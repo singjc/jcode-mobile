@@ -3,3 +3,12 @@ include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 
 apply from: 'capacitor.settings.gradle'
+
+// CI runners are often rate-limited (HTTP 429) by repo.maven.apache.org. Put Google's mirror of
+// Maven Central first for every project, including modules we do not own (node_modules/@capacitor/*),
+// for both build script classpaths and regular dependencies.
+def mavenCentralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+gradle.beforeProject { project ->
+    project.buildscript.repositories.maven { url = mavenCentralMirror }
+    project.repositories.maven { url = mavenCentralMirror }
+}
